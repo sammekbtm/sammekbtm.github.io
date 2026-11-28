@@ -317,8 +317,92 @@ def main():
         r = reasons(c, tick[c]["n"], n.get("n"), cset)
         if r: why[c] = r
     print(f"sebep satırı bulunan hisse: {len(why)}")
+    try:
+        fetch_warrants()
+    except Exception as e:
+        print("varant hata:", e)
     save("quotes.json", {"u": int(now), "mt": mt, "q": q, "sig": sig, "idx": idx, "why": why})
     save("meta.json", meta)
+
+
+# ---------------- BIST varantları (Pay Piyasası günlük bülteni, kamuya açık) ----------------
+BULTEN_NAME = re.compile(
+    r"^([A-Z0-9]{2,8})([CP])(\d{6})(\d+\.\d+)([A-Z]{3})(\d*\.?\d*)NA$"
+)
+ISSUER = {"IYM": "İş Yatırım", "IYF": "İnfo Yatırım", "GRM": "Garanti BBVA",
+          "GSI": "Ünlü Menkul", "BNP": "BNP Paribas / TEB", "AKM": "Ak Yatırım"}
+
+def _num(s):
+    try:
+        return float(str(s).strip().replace(",", ".")) if str(s).strip() not in ("", "-") else None
+    except Exception:
+        return None
+
+def fetch_warrants():
+    """Borsa İstanbul Pay Piyasası günlük bülteninden (thb…zip) varant listesini çeker.
+    Her çalışmada yeniden indirilir: yeni ihraçlar girer, vadesi dolanlar çıkmış olur.
+    Fiyatlar seans kapanışıdır (canlı kotasyon değildir)."""
+    today = dt.datetime.now(TR).date()
+    last_err = None
+    for back in range(0, 12):
+        d = today - dt.timedelta(days=back)
+        y, m, g = d.strftime("%Y"), d.strftime("%m"), d.strftime("%d")
+        ymd = d.strftime("%Y%m%d")
+        for ses in ("1", "2", ""):
+            path = f"/data/thb/{y}/{m}/thb{ymd}{ses}.zip"
+            url = "https://borsaistanbul.com" + path
+            r = get(url, tries=2)
+            if not r or r.status_code != 200 or not r.content.startswith(b"PK"):
+                last_err = f"{url} -> {getattr(r,'status_code',None)}"
+                continue
+            import io, zipfile, csv
+            try:
+                z = zipfile.ZipFile(io.BytesIO(r.content))
+                name = z.namelist()[0]
+                raw = z.read(name).decode("cp1254")
+            except Exception as e:
+                last_err = f"zip {url}: {e}"
+                continue
+            rdr = csv.DictReader(raw.splitlines(), delimiter=";")
+            items = []
+            for row in rdr:
+                if (row.get("ENSTRUMAN GRUBU") or "") not in ("ECW", "EPW"):
+                    continue
+                code = (row.get("ISLEM  KODU") or "").strip().replace(".", "")
+                # AAIFW.V -> AAIFWV
+                ad = (row.get("BULTEN ADI") or "").strip()
+                m = BULTEN_NAME.match(ad)
+                if not m or not code:
+                    continue
+                und, typ, ddmmyy, strike, iss, ratio = m.groups()
+                try:
+                    exp = dt.datetime.strptime(ddmmyy, "%d%m%y").date().isoformat()
+                except Exception:
+                    continue
+                p = _num(row.get("KAPANIS FIYATI"))
+                pc = _num(row.get("ONCEKI KAPANIS FIYATI"))
+                bid = _num(row.get("BEKLEYEN EN IYI ALIS"))
+                ask = _num(row.get("BEKLEYEN EN IYI SATIS"))
+                qty = _num(row.get("TOPLAM ISLEM ADEDI")) or 0
+                tv = _num(row.get("TOPLAM ISLEM HACMI")) or 0
+                cp = _num(row.get("DEGISIM (%)"))
+                items.append({
+                    "c": code, "u": und, "tp": typ, "x": exp, "k": _num(strike),
+                    "cr": _num(ratio), "iss": iss,
+                    "p": p if p else None, "pc": pc, "b": bid if bid else None,
+                    "a": ask if ask else None, "v": int(qty), "tv": round(tv, 2),
+                    "cp": cp
+                })
+            if not items:
+                last_err = f"bültende varant satırı yok: {url}"
+                continue
+            out = {"u": int(time.time()), "date": d.isoformat(), "src": url,
+                   "n": len(items), "items": items}
+            save("warrants_raw.json", out)
+            print(f"varant: {len(items)} adet · bülten {d.isoformat()} · {url}")
+            return out
+    print("UYARI: varant bülteni alınamadı", last_err)
+    return None
 
 if __name__ == "__main__":
     main()

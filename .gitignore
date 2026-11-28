@@ -12,3 +12,6 @@ desktop/node_modules/
 desktop/dist/
 data/lv/
 data/supports.json
+data/warrants_raw.json
+data/warrants.json
+data/wr/

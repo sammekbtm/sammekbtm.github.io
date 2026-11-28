@@ -13,7 +13,7 @@
 <meta name="application-name" content="sammekBTM">
 <meta name="apple-mobile-web-app-title" content="sammekBTM">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 <script>/* açılış animasyonu: her açılışta oynar (?nointro=1 ile atlanır) */
 if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add('intro-on');</script>
 </head>
@@ -46,6 +46,7 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
     <div id="sugg" class="sugg" role="listbox" hidden></div>
   </div>
   <button class="appbtn" id="appbtn" title="sammekBTM'yi bilgisayarına uygulama olarak indir">💻 <span>Uygulamayı İndir</span></button>
+  <a class="vrbtn" id="vrgo" href="#/varantlar" title="Varantlar">📑 <span>Varantlar</span></a>
   <button class="kkbtn" id="kkgo" title="Kırılım Kontrol">⚡ <span>Kırılım Kontrol</span></button>
   <div class="status">
     <div><span id="mkt" class="mkt">—</span> <span id="clock" class="mono"></span></div>
@@ -136,6 +137,45 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
   </section>
 </main>
 
+
+<main id="varants" hidden>
+  <section class="vr-head glass">
+    <div>
+      <h1>VARANTLAR</h1>
+      <p class="vr-lead">Borsa İstanbul yapılandırılmış ürünler (varant). Dayanak hissenin günlük emir seviyeleri Black-Scholes ile varant fiyatına çevrilir. <b>Yatırım tavsiyesi değildir; varantlar kaldıraçlı ve risklidir.</b></p>
+    </div>
+    <p class="vr-src" id="vrSrc"></p>
+  </section>
+  <p class="disc vr-disc">Yatırım tavsiyesi değildir; varantlar kaldıraçlı ve risklidir. Öneriler dayanak hissenin teknik seviyeleri ve Google Haberler duygu skorundan kurallarla üretilir; kazanç garantisi yoktur.</p>
+
+  <section class="supbox glass" id="vrOppBox">
+    <h2>FIRSAT VARANTLARI <small>teknik yön, haber duygusu, alışa yakın fiyat, risk/getiri ve likiditeyle skorlanır — kazanma ihtimali değil</small></h2>
+    <p class="vr-how" id="vrHow">Skor (0–100): %25 dayanak teknik yön / seviye yakınlığı + %25 güncel haber duygusu (alımda olumlu, satımda olumsuz) + %20 önerilen alışa yakınlık + %20 risk/getiri + %10 likidite. Vadeye 7 günden az kalan ve likiditesiz varantlar listelenmez. Backtest yoktur; bu bir olasılık yüzdesi değil, kural skorudur.</p>
+    <div class="tablewrap"><table class="suptable vr-table" id="vrOpp"><thead></thead><tbody><tr><td class="loading">Yükleniyor…</td></tr></tbody></table></div>
+  </section>
+
+  <section class="all vr-all">
+    <div class="allhead">
+      <h2>TÜM VARANTLAR <small id="vrCnt"></small></h2>
+      <div class="filters vr-filters">
+        <input id="vrQ" type="search" placeholder="Kod veya dayanak ara…" autocomplete="off" aria-label="Varant ara">
+        <select id="vrUnd" aria-label="Dayanak"><option value="">Tüm dayanaklar</option></select>
+        <select id="vrTp" aria-label="Tür"><option value="">Alım ve satım</option><option value="C">Alım (call)</option><option value="P">Satım (put)</option></select>
+        <select id="vrXd" aria-label="Vade"><option value="">Tüm vadeler</option></select>
+      </div>
+    </div>
+    <div class="tablewrap vr-listwrap"><table id="vrList" class="list vr-table"><thead></thead><tbody><tr><td class="loading">Yükleniyor…</td></tr></tbody></table></div>
+    <div class="more" id="vrMoreBox" hidden><button id="vrMore">Daha fazla göster</button></div>
+  </section>
+</main>
+
+<div id="vrDetail" class="detail" hidden role="dialog" aria-modal="true" aria-label="Varant detayı">
+  <div class="dwrap">
+    <div class="dbar"><button class="back" id="vrBack" type="button">← Varantlar</button><span id="vrDbcode" class="mono"></span><button class="close" id="vrClose" title="Kapat (Esc)" aria-label="Kapat">✕</button></div>
+    <div id="vrBody"></div>
+  </div>
+</div>
+
 <div id="detail" class="detail" hidden role="dialog" aria-modal="true" aria-label="Hisse detayı">
   <div class="dwrap">
     <div class="dbar"><button class="back" id="back">← Geri</button><span id="dbcode" class="mono"></span><button class="star big" id="dstar" aria-label="Favorilere ekle">☆</button><button class="close" id="close" title="Kapat (Esc)" aria-label="Kapat">✕</button></div>
@@ -155,11 +195,12 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
 <footer>
   <div class="fbrand"><img src="assets/shark.svg" alt=""><span>SAMMEKBTM</span></div>
   <p><b>sammekBTM</b> · Anlık akış: TradingView (BIST verisi <b>~15 dk gecikmeli</b>, ekran 15 sn'de bir yenilenir). Gün içi mumlar, geçmiş fiyatlar ve sinyaller: Yahoo Finance (GitHub Actions ile ~5–10 dk'da bir). Haberler: Google Haberler.
-  Hisse listesi: İş Yatırım. Özet/Potansiyel bölümleri gerçek fiyat verisi ve haber başlıklarından kurallarla otomatik üretilir. <b>Yatırım tavsiyesi değildir.</b></p>
+  Hisse listesi: İş Yatırım. Varant listesi ve kapanış fiyatları: Borsa İstanbul Pay Piyasası günlük bülteni. Özet/Potansiyel bölümleri gerçek fiyat verisi ve haber başlıklarından kurallarla otomatik üretilir. <b>Yatırım tavsiyesi değildir.</b></p>
 </footer>
 <script src="intro.js?v=4"></script>
 <script src="engine.js?v=2"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
+<script src="varants.js?v=1"></script>
 <script src="btm.js?v=1"></script>
 <script src="install.js?v=1"></script>
 </body>
