@@ -524,3 +524,18 @@ footer{padding-bottom:90px}
   #vrOpp th:nth-child(n+5),#vrOpp td:nth-child(n+5):not(:last-child){/* keep last (öneri) */}
   #vrList th.hide-s,#vrList td.hide-s{display:none}
 }
+
+
+@media(max-width:700px){
+  #vrOpp thead{display:none}
+  #vrOpp,#vrOpp tbody{display:block;width:100%}
+  #vrOpp tr{display:block;padding:10px 12px;margin:8px 8px 0;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
+  #vrOpp td{display:block;border:0;padding:2px 0;white-space:normal;text-align:left}
+  #vrOpp td.code{font-size:16px;color:#fff}
+  #vrOpp td.r{text-align:left}
+  #vrOpp td:nth-child(4)::before{content:"Son: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(5)::before{content:"Alış önerisi: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(6)::before{content:"Satış (Hedef 1): ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(7)::before{content:"Skor: ";color:var(--dim);font-size:11px}
+  #vrOpp .vr-recell{max-width:none;min-width:0}
+}
