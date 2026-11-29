@@ -45,7 +45,76 @@
     if (!it.rec) return short ? "" : `<p class="vr-rec muted">Bu dayanak için teknik seviye veya model üretilemedi (endeks/emtia/yabancı dayanak veya yetersiz veri).</p>`;
     const cls = it.act === "al" ? "go" : it.act === "bekle" ? "wait" : "";
     const news = (it.hn || (W.news && W.news[it.u]) || []).map(h => h.u ? `<a href="${esc(h.u)}" target="_blank" rel="noopener">${esc(h.t)}</a>` : esc(h.t)).join(" · ");
-    return `<div class="vr-rec ${cls}"><p>${esc(it.rec)}</p>${news ? `<p class="vr-news">Dayandığı haberler: ${news}</p>` : ""}</div>`;
+    return `<div class="vr-rec ${cls}"><p>${esc(it.rec)}</p>${news ? `<p class="vr-news">Dayandığı haberler: ${news}</p>` : ""}${short ? "" : etaMini(it)}</div>`;
+  }
+
+  function todayISO() {
+    return (W && W.levelsDate) || new Date().toLocaleDateString("en-CA", {timeZone: "Europe/Istanbul"});
+  }
+  function fpctM(p) {
+    if (p == null) return "—";
+    return "%" + nf(p * 100 >= 10 || p * 100 === 0 ? 0 : 1).format(p * 100);
+  }
+  function etaOf(it, P) {
+    const M = window.VRMODEL, u = W && W.up && W.up[it.u];
+    if (!M || !u || !(it.sg > 0) || !(P > 0) || !it.x) return null;
+    try {
+      return M.etaToPrice({
+        P, S: u.S, K: it.k, cr: it.cr, call: it.tp === "C",
+        sig: it.sg, mu: u.mu, hv: u.hv,
+        today: todayISO(), exp: it.x
+      });
+    } catch (e) { return null; }
+  }
+  function etaSentence(e) {
+    if (!e) return "";
+    if (e.expired) return "Vade dolmuş veya bugün; satış zamanı tahmini yok.";
+    if (e.now) return "Seçilen satış fiyatı mevcut model fiyatının eşitinde veya altında; beklemeye gerek yok.";
+    const M = window.VRMODEL;
+    const when = "~" + e.d + " işlem günü içinde (" + M.formatDate(e.date) + ")";
+    const ph = "Bu süre içinde ulaşma ihtimali (model tahmini): " + fpctM(e.ph) + ".";
+    if (e.hard) {
+      return "Vadeden önce hedefe ulaşması zor. Modele göre en olası pencere " + when +
+        (e.hs ? "; dayanak ~" + fp(e.hs) + " TL olursa " : "; ") + fp(e.px) + " TL olabilir. " + ph;
+    }
+    return "Tahmini: " + when + " " + fp(e.px) + " TL olabilir. " + ph;
+  }
+  function etaMini(it) {
+    const e = etaOf(it, it.t1);
+    if (!e || e.expired) return "";
+    return `<p class="vr-eta-mini">${esc(etaSentence(e))}</p>`;
+  }
+  function etaTimeline(e, exp) {
+    if (!e || e.expired) return "";
+    const M = window.VRMODEL, t0 = todayISO(), tSell = e.now ? t0 : e.date, tExp = exp;
+    const span = Math.max(1, M.yearsLeft(t0, tExp) * 365.25);
+    const raw = e.now ? 0 : M.yearsLeft(t0, tSell) * 365.25 / span * 100;
+    const pos = Math.max(8, Math.min(e.hard ? 78 : 86, raw));
+    return `<div class="vr-tl" role="img" aria-label="Bugün, tahmini satış ve vade zaman çizelgesi">
+      <div class="vr-tl-bar"></div>
+      <span class="vr-tl-pt start"><b>Bugün</b><i>${esc(M.formatDate(t0))}</i></span>
+      <span class="vr-tl-pt aim${e.hard ? " hard" : ""}" style="left:${pos}%"><b>Tahmini satış</b><i>${esc(M.formatDate(tSell))}</i></span>
+      <span class="vr-tl-pt end"><b>Vade</b><i>${esc(M.formatDate(tExp))}</i></span>
+    </div>`;
+  }
+  function renderEta(it, p1, p2) {
+    const box = $("#vrEtaBox");
+    if (!box) return;
+    const rows = [
+      {lab: "Hedef 1", P: p1},
+      {lab: "Hedef 2", P: p2}
+    ];
+    const parts = rows.map(r => {
+      if (!(r.P > 0)) return `<div class="vr-eta-item"><b>${esc(r.lab)}</b><p class="flat">Satış fiyatı girilmedi.</p></div>`;
+      const e = etaOf(it, r.P);
+      if (!e) return `<div class="vr-eta-item"><b>${esc(r.lab)} · ${fp(r.P)} TL</b><p class="flat">Bu varant için tahmin üretilemedi (dayanak verisi veya volatilite yok).</p></div>`;
+      return `<div class="vr-eta-item${e.hard ? " hard" : ""}">
+        <b>${esc(r.lab)} · ${fp(r.P)} TL</b>
+        <p class="vr-eta-s">${esc(etaSentence(e))}</p>
+        ${etaTimeline(e, it.x)}
+      </div>`;
+    }).join("");
+    box.innerHTML = parts + `<p class="disc vr-eta-note">Tahmindir, garanti değildir. Model, dayanak için tarihsel volatilite ve getiri eğilimini (GBM ilk geçiş) ve varantın kalan vadesindeki Black-Scholes değerini kullanır; uydurma bir kazanma oranı değildir.</p>`;
   }
 
   function renderOpp() {
@@ -136,7 +205,7 @@
   function calc(it, mode, amount, buy, sell1, sell2, stop, comm) {
     const px = buy || 0;
     if (!(px > 0) || !(amount > 0)) return null;
-    const n = mode === "adet" ? Math.floor(amount) : Math.floor(amount / px);
+    const n = (mode === "lot" || mode === "adet") ? Math.floor(amount) : Math.floor(amount / px);
     if (!(n > 0)) return null;
     const cost = n * px;
     const fee = (comm || 0) / 100;
@@ -146,14 +215,14 @@
       const pnl = proceeds - cost - (cost + proceeds) * fee;
       return {label, sell, pnl, pct: cost ? pnl / cost * 100 : 0, proceeds};
     };
-    return {n, cost, t1: at(sell1, "Hedef 1"), t2: at(sell2, "Hedef 2"), st: at(stop, "Stop")};
+    return {n, cost, mode, t1: at(sell1, "Hedef 1"), t2: at(sell2, "Hedef 2"), st: at(stop, "Stop")};
   }
 
   function renderCalcResult(r) {
-    if (!r) return `<p class="flat">Geçerli tutar / adet ve alış fiyatı girin.</p>`;
+    if (!r) return `<p class="flat">Geçerli tutar / lot adedi ve alış fiyatı girin.</p>`;
     const line = (x, bad) => !x ? "" : `<div class="${x.pnl < 0 || bad ? "down" : "up"}"><b>${esc(x.label)}</b> @ ${fp(x.sell)} TL → ${x.pnl >= 0 ? "+" : ""}${fp(x.pnl)} TL (${fpct(x.pct)})</div>`;
     return `<div class="vr-out">
-      <div>Adet: <b class="mono">${r.n.toLocaleString("tr-TR")}</b> · Maliyet: <b class="mono">${fp(r.cost)} TL</b></div>
+      <div>Lot / adet: <b class="mono">${r.n.toLocaleString("tr-TR")}</b> <span class="flat">(1 lot = 1 adet)</span> · Maliyet: <b class="mono">${fp(r.cost)} TL</b></div>
       ${line(r.t1)}${line(r.t2)}${line(r.st, true)}
     </div>`;
   }
@@ -193,11 +262,13 @@
       </div>
       <form class="vr-calc glass" id="vrCalc">
         <h3>Kâr hesaplayıcı</h3>
-        <p class="small">Alış ve satış varsayılanı önerilen seviyelerdir; elle değiştirebilirsin. Komisyon isteğe bağlıdır (yüzde, gidiş-dönüşe bir kez uygulanır).</p>
+        <p class="small">Borsa İstanbul varant-sertifika piyasasında <b>1 lot = 1 adet</b> varanttır. Alış ve satış varsayılanı önerilen seviyelerdir; elle değiştirebilirsin. Komisyon isteğe bağlıdır (yüzde, gidiş-dönüşe bir kez uygulanır).</p>
+        <div class="vr-modes" role="tablist" aria-label="Hesap girişi">
+          <button type="button" class="vr-mode on" data-mode="tl">Tutar (TL)</button>
+          <button type="button" class="vr-mode" data-mode="lot">Lot adedi</button>
+        </div>
+        <input type="hidden" id="vcMode" value="tl">
         <div class="vr-grid">
-          <label>Giriş türü
-            <select id="vcMode"><option value="tl">Tutar (TL)</option><option value="adet">Adet</option></select>
-          </label>
           <label id="vcAmtL">Tutar (TL)<input id="vcAmt" inputmode="decimal" value="10000"></label>
           <label>Alış (TL)<input id="vcBuy" inputmode="decimal" value="${it.buy ?? mid ?? ""}"></label>
           <label>Satış Hedef 1 (TL)<input id="vcT1" inputmode="decimal" value="${it.t1 ?? ""}"></label>
@@ -207,15 +278,31 @@
         </div>
         <div id="vcOut" class="vr-out"></div>
       </form>
+      <section class="vr-eta glass" id="vrEta">
+        <h3>Tahmini satış zamanı</h3>
+        <p class="small">Hedef fiyata ne zaman ulaşılabileceği, dayanak hissenin tarihsel volatilitesi ve getiri eğilimiyle kestirilir; o tarihte varantın değeri zaman kaybı dahil yeniden hesaplanır. Satış fiyatını değiştirirsen tahmin de güncellenir. <b>Tahmindir, garanti değildir.</b></p>
+        <div id="vrEtaBox"></div>
+      </section>
       <p class="disc">Yatırım tavsiyesi değildir; varantlar kaldıraçlı ve risklidir. Anaparanın tamamı kaybedilebilir. Fiyatlar bülten kapanışıdır.</p>`;
+    const saved = {tl: "10000", lot: "10000"};
     const run = () => {
       const mode = $("#vcMode").value;
       const num = s => { const v = String(s || "").replace(",", "."); const n = parseFloat(v); return isFinite(n) ? n : null; };
-      $("#vcAmtL").firstChild.textContent = mode === "adet" ? "Adet" : "Tutar (TL)";
+      $("#vcAmtL").firstChild.textContent = mode === "lot" ? "Lot adedi" : "Tutar (TL)";
       const r = calc(it, mode, num($("#vcAmt").value), num($("#vcBuy").value), num($("#vcT1").value), num($("#vcT2").value), num($("#vcSt").value), num($("#vcFee").value) || 0);
       $("#vcOut").innerHTML = renderCalcResult(r);
+      renderEta(it, num($("#vcT1").value), num($("#vcT2").value));
     };
-    box.querySelectorAll("#vrCalc input, #vrCalc select").forEach(el => el.addEventListener("input", run));
+    box.querySelectorAll("#vrCalc input").forEach(el => el.addEventListener("input", run));
+    box.querySelectorAll(".vr-mode").forEach(btn => btn.addEventListener("click", () => {
+      const prev = $("#vcMode").value, next = btn.dataset.mode;
+      if (prev === next) return;
+      saved[prev] = $("#vcAmt").value;
+      $("#vcMode").value = next;
+      $("#vcAmt").value = saved[next] || "";
+      box.querySelectorAll(".vr-mode").forEach(b => b.classList.toggle("on", b === btn));
+      run();
+    }));
     run();
   }
 

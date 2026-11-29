@@ -2,7 +2,7 @@
 // Girdi: data/warrants_raw.json (BIST günlük bülten) + data/lv + data/h + data/n + data/quotes.json
 // Çıktı: data/warrants.json (günlük sabit alış/satış/stop; haber cümlesi her çalışmada yenilenir)
 "use strict";
-const E = require("../engine.js"), fs = require("fs"), path = require("path");
+const E = require("../engine.js"), VM = require("../varant-model.js"), fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, ".."), D = path.join(ROOT, "data");
 const ISSUER = {IYM: "İş Yatırım", IYF: "İnfo Yatırım", GRM: "Garanti BBVA", GSI: "Ünlü Menkul", BNP: "BNP Paribas / TEB", AKM: "Ak Yatırım"};
 const rd = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
@@ -157,6 +157,7 @@ for (const w of raw.items) {
     p: w.p, b: w.b, a: w.a, v: w.v, tv: w.tv, cp: w.cp, dte: days,
     buy: lv && lv.buy, t1: lv && lv.t1, t2: lv && lv.t2, st: lv && lv.st
   };
+  if (lv && lv.sig != null) it.sg = lv.sig;
   if (lv && lv.buy != null && w.p > 0) it.bp = +((w.p - lv.buy) / lv.buy * 100).toFixed(1);
   if (lv && lv.t1 != null && w.p > 0) it.t1p = +((lv.t1 - w.p) / w.p * 100).toFixed(1);
   if (lv && lv.st != null && w.p > 0) it.stp = +((lv.st - w.p) / w.p * 100).toFixed(1);
@@ -287,7 +288,7 @@ const opp = picked.map(({it, sc}) => ({
   p: it.p, b: it.b, a: it.a, tv: it.tv, dte: it.dte,
   buy: it.buy, t1: it.t1, t2: it.t2, st: it.st, bp: it.bp, t1p: it.t1p,
   rec: it.rec, act: it.act, hn: newsByU[it.u] || [],
-  sc: sc.score, how: sc
+  sc: sc.score, how: sc, sg: it.sg
 }));
 
 fs.mkdirSync(path.join(D, "wr"), {recursive: true});
@@ -301,11 +302,27 @@ for (const u of unders) {
   const links = newsLinks((nn.top || []).map(x => x[0]), news);
   if (links.length) newsAll[u] = links;
 }
+const up = {};
+for (const u of unders) {
+  const L = loadLV(u), H = loadH(u);
+  if (!L) continue;
+  const st = VM.statsFromCloses(H && H.c);
+  const S = (Q[u] && Q[u].p) || L.ref;
+  if (!(S > 0) || !st) continue;
+  up[u] = {
+    S: +(+S).toFixed(4), mu: +st.mu.toFixed(4), hv: +st.hv.toFixed(4),
+    atr: L.atr != null ? +(+L.atr).toFixed(4) : null,
+    nb: L.nb && L.nb.p, t1: L.t1 && L.t1.p, t2: L.t2 && L.t2.p,
+    db: L.db && L.db.p, st: L.st
+  };
+}
+
 const out = {
   u: Math.round(now), date: raw.date, src: raw.src, levelsDate: today,
   n: items.length, eq: items.filter(x => loadLV(x.u)).length,
   delay: "Fiyatlar Borsa İstanbul Pay Piyasası günlük bülteninin kapanışıdır (seans içi canlı kotasyon değildir).",
-  items, opp, unders, news: newsAll,
+  etaHow: "Tahmini satış zamanı: dayanak için tarihsel volatilite ve getiri eğilimiyle GBM ilk geçiş olasılığı; o tarihte varant Black-Scholes ile (kalan vade, zaman değer kaybı dahil) fiyatlanır. İhtimal model tahminidir, garanti değildir.",
+  items, opp, unders, news: newsAll, up,
   iss: ISSUER
 };
 fs.writeFileSync(path.join(D, "warrants.json"), JSON.stringify(out));
