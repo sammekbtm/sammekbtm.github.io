@@ -2,7 +2,7 @@
 // Girdi: data/warrants_raw.json (BIST günlük bülten) + data/lv + data/h + data/n + data/quotes.json
 // Çıktı: data/warrants.json (günlük sabit alış/satış/stop; haber cümlesi her çalışmada yenilenir)
 "use strict";
-const E = require("../engine.js"), VM = require("../varant-model.js"), fs = require("fs"), path = require("path");
+const E = require("../engine.js"), VM = require("../varant-model.js"), Pick = require("./warrant-pick.js"), fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, ".."), D = path.join(ROOT, "data");
 const ISSUER = {IYM: "İş Yatırım", IYF: "İnfo Yatırım", GRM: "Garanti BBVA", GSI: "Ünlü Menkul", BNP: "BNP Paribas / TEB", AKM: "Ak Yatırım"};
 const rd = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
@@ -221,109 +221,76 @@ function recommend(w, L, nn, news, lv, S, days) {
   return {s, act, news: links};
 }
 
-// Fırsat Varantları
-function scoreOf(it, L, nn) {
-  if (!L || it.buy == null || it.t1 == null || it.t1 <= it.buy) return null;
-  if ((it.w || []).includes("vadeye_az") || (it.w || []).includes("vade_doldu")) return null;
-  if ((it.w || []).includes("likidite_dusuk")) return null;
-  if ((it.dte || 0) < 7) return null;
-  const call = it.tp === "C";
-  const S = (Q[it.u] && Q[it.u].p) || L.ref;
-  // teknik: hedefe yer, stop üstünde, alışa yakınlık (dayanak)
-  let tech = 0.4;
-  if (S && L.st && L.t1) {
-    if (call && S > L.st && S < L.t1) tech += 0.3;
-    if (!call && S < (L.t1 || S) && S > (L.st || 0)) tech += 0.15;
-    const buyS = call ? (L.nb && L.nb.p) : (L.t1 && L.t1.p);
-    if (buyS && S) tech += 0.3 * Math.exp(-Math.abs(S - buyS) / Math.max(0.01, S) * 25);
+// Önerilen varantlar (ucuz, vade ≥ 19 gün, yakın kazanç) + bülten backtesti
+const unders = [...new Set(items.map(x => x.u))].sort();
+const up = {}, lv = {}, nn = {}, histRows = {};
+for (const u of unders) {
+  const L = loadLV(u), H = loadH(u);
+  const st = VM.statsFromCloses(H && H.c);
+  const S = (Q[u] && Q[u].p) || (L && L.ref) || (H && H.c && H.c[H.c.length - 1]);
+  if (!(S > 0) || !st) continue;
+  const tr = VM.trendFromCloses(H && H.c);
+  up[u] = {
+    S: +(+S).toFixed(4), mu: +st.mu.toFixed(4), hv: +st.hv.toFixed(4),
+    atr: L && L.atr != null ? +(+L.atr).toFixed(4) : null,
+    nb: L && L.nb && L.nb.p, t1: L && L.t1 && L.t1.p, t2: L && L.t2 && L.t2.p,
+    db: L && L.db && L.db.p, st: L && L.st, trend: tr.trend, res: tr.res
+  };
+  if (L) lv[u] = L;
+  nn[u] = E.newsScore(loadN(u), now);
+  if (H && H.t && H.c) {
+    const rows = [];
+    for (let i = 0; i < H.t.length; i++) {
+      if (!(H.c[i] > 0)) continue;
+      const d = new Date(H.t[i] * 1000).toLocaleDateString("en-CA", {timeZone: "Europe/Istanbul"});
+      rows.push({d, c: H.c[i]});
+    }
+    histRows[u] = rows;
   }
-  if (/up|breakout/.test(L.reg || "")) tech += call ? 0.2 : -0.15;
-  if (/down/.test(L.reg || "")) tech += call ? -0.15 : 0.2;
-  tech = Math.max(0, Math.min(1, tech));
-  // haber: call için olumlu, put için olumsuz
-  const ns = nn ? nn.s : 0;
-  const news = Math.max(0, Math.min(1, 0.5 + (call ? ns : -ns) / 4));
-  // fiyat uygun: son fiyat önerilen alışa yakın veya altında
-  let cheap = 0.3;
-  if (it.p > 0 && it.buy > 0) {
-    const rel = (it.p - it.buy) / it.buy;
-    cheap = rel <= 0 ? 1 : Math.exp(-rel * 8);
-  }
-  // R/R
-  const risk = it.buy - (it.st != null ? it.st : it.buy * 0.5);
-  const rr = risk > 0 ? (it.t1 - it.buy) / risk : 0;
-  const rrN = Math.max(0, Math.min(1, rr / 3));
-  // likidite
-  const liq = Math.max(0, Math.min(1, Math.log10(1 + (it.tv || 0)) / 7));
-  const score = 100 * (0.25 * tech + 0.25 * news + 0.20 * cheap + 0.20 * rrN + 0.10 * liq);
-  return {score: +score.toFixed(1), tech: +tech.toFixed(2), news: +news.toFixed(2), cheap: +cheap.toFixed(2), rr: +rr.toFixed(2), liq: +liq.toFixed(2)};
 }
 
-const cands = [];
-for (const it of items) {
-  const L = loadLV(it.u);
-  const nn = E.newsScore(loadN(it.u), now);
-  const sc = scoreOf(it, L, nn);
-  if (!sc) continue;
-  it.sc = sc.score;
-  cands.push({it, sc, L, nn});
-}
-cands.sort((a, b) => b.sc.score - a.sc.score);
-const picked = [], perU = {};
-for (const row of cands) {
-  if (row.it.act && row.it.act !== "al") continue;
-  const u = row.it.u; perU[u] = (perU[u] || 0) + 1;
-  if (perU[u] > 3) continue;
-  picked.push(row);
-  if (picked.length >= 10) break;
-}
+const picked = Pick.pickList(items, {today, up, lv, nn});
 const newsByU = {};
-for (const {it} of picked) {
+for (const it of picked.list) {
   if (newsByU[it.u]) continue;
-  const news = loadN(it.u), nn = E.newsScore(news, now);
-  newsByU[it.u] = newsLinks((nn.top || []).map(x => x[0]), news);
+  const news = loadN(it.u), nns = E.newsScore(news, now);
+  newsByU[it.u] = newsLinks((nns.top || []).map(x => x[0]), news);
 }
-const opp = picked.map(({it, sc}) => ({
-  c: it.c, u: it.u, tp: it.tp, x: it.x, k: it.k, cr: it.cr, iss: it.iss,
-  p: it.p, b: it.b, a: it.a, tv: it.tv, dte: it.dte,
-  buy: it.buy, t1: it.t1, t2: it.t2, st: it.st, bp: it.bp, t1p: it.t1p,
-  rec: it.rec, act: it.act, hn: newsByU[it.u] || [],
-  sc: sc.score, how: sc, sg: it.sg
-}));
+const opp = picked.list.map(it => {
+  const row = Object.assign({}, it, {hn: newsByU[it.u] || []});
+  if (it.buy != null && it.p > 0) row.bp = +((it.p - it.buy) / it.buy * 100).toFixed(1);
+  if (it.tgt != null && it.p > 0) row.t1p = +((it.tgt - it.p) / it.p * 100).toFixed(1);
+  return row;
+});
+
+let bt = {ok: false, why: "bülten geçmişi yok; gösterilen olasılıklar model tahminidir."};
+try {
+  bt = Pick.runBacktest(path.join(D, "thb_cache"), histRows, {unders: Object.keys(histRows)});
+} catch (e) {
+  bt = {ok: false, why: "backtest çalışmadı; gösterilen olasılıklar model tahminidir."};
+  console.error("varant backtest hata:", e && e.message);
+}
+
+const newsAll = {};
+for (const u of unders) {
+  if (!loadLV(u)) continue;
+  const news = loadN(u), nns = E.newsScore(news, now);
+  const links = newsLinks((nns.top || []).map(x => x[0]), news);
+  if (links.length) newsAll[u] = links;
+}
 
 fs.mkdirSync(path.join(D, "wr"), {recursive: true});
 fs.writeFileSync(path.join(D, "wr", "levels.json"), JSON.stringify(lvMap));
 fs.writeFileSync(path.join(D, "wr", "_meta.json"), JSON.stringify({date: today, setAt: Math.round(now), n: Object.keys(lvMap).length, reset: !!reset}));
-const unders = [...new Set(items.map(x => x.u))].sort();
-const newsAll = {};
-for (const u of unders) {
-  if (!loadLV(u)) continue;
-  const news = loadN(u), nn = E.newsScore(news, now);
-  const links = newsLinks((nn.top || []).map(x => x[0]), news);
-  if (links.length) newsAll[u] = links;
-}
-const up = {};
-for (const u of unders) {
-  const L = loadLV(u), H = loadH(u);
-  if (!L) continue;
-  const st = VM.statsFromCloses(H && H.c);
-  const S = (Q[u] && Q[u].p) || L.ref;
-  if (!(S > 0) || !st) continue;
-  up[u] = {
-    S: +(+S).toFixed(4), mu: +st.mu.toFixed(4), hv: +st.hv.toFixed(4),
-    atr: L.atr != null ? +(+L.atr).toFixed(4) : null,
-    nb: L.nb && L.nb.p, t1: L.t1 && L.t1.p, t2: L.t2 && L.t2.p,
-    db: L.db && L.db.p, st: L.st
-  };
-}
-
 const out = {
   u: Math.round(now), date: raw.date, src: raw.src, levelsDate: today,
   n: items.length, eq: items.filter(x => loadLV(x.u)).length,
   delay: "Fiyatlar Borsa İstanbul Pay Piyasası günlük bülteninin kapanışıdır (seans içi canlı kotasyon değildir).",
   etaHow: "Tahmini satış zamanı: dayanak için tarihsel volatilite ve getiri eğilimiyle GBM ilk geçiş olasılığı; o tarihte varant Black-Scholes ile (kalan vade, zaman değer kaybı dahil) fiyatlanır. İhtimal model tahminidir, garanti değildir.",
-  items, opp, unders, news: newsAll, up,
+  rule: {minDte: Pick.RULE.minDte, minPx: Pick.RULE.minPx, maxPx: Pick.RULE.maxPx, horizon: Pick.RULE.horizon, minP: Pick.RULE.minP, minTv: Pick.RULE.minTv, maxSpread: Pick.RULE.maxSpread, tgt: "+%30–%100", maxList: Pick.RULE.maxList},
+  items, opp, unders, news: newsAll, up, bt,
   iss: ISSUER
 };
 fs.writeFileSync(path.join(D, "warrants.json"), JSON.stringify(out));
-console.log(`varant seviyeleri: ${reset ? "YENİDEN KURULDU" : "sabit (haber cümlesi güncellendi)"} · ${today} · ${items.length} varant · seviye ${nLvl} · iv ${nIv} · hist-vol ${nHv} · fırsat ${opp.length} / ${cands.length} aday`);
+const btBit = bt && bt.ok ? `backtest %${bt.pct} / ${bt.avgDays}g (${bt.nHit}/${bt.nPicks})` : ("backtest: " + ((bt && bt.why) || "yok"));
+console.log(`varant seviyeleri: ${reset ? "YENİDEN KURULDU" : "sabit (haber cümlesi güncellendi)"} · ${today} · ${items.length} varant · seviye ${nLvl} · iv ${nIv} · hist-vol ${nHv} · öneri ${opp.length} / ${picked.nCand} aday · ${btBit}`);

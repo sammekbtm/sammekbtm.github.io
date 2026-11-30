@@ -117,22 +117,57 @@
     box.innerHTML = parts + `<p class="disc vr-eta-note">Tahmindir, garanti değildir. Model, dayanak için tarihsel volatilite ve getiri eğilimini (GBM ilk geçiş) ve varantın kalan vadesindeki Black-Scholes değerini kullanır; uydurma bir kazanma oranı değildir.</p>`;
   }
 
+  function etaDate(iso) {
+    return (window.VRMODEL && iso) ? window.VRMODEL.formatDate(iso) : vd(iso);
+  }
+  function renderBt() {
+    const how = $("#vrHow"), el = $("#vrBt");
+    const R = (W && W.rule) || {};
+    if (how) {
+      const minP = R.minPx != null ? String(R.minPx).replace(".", ",") : "0,03";
+      const maxP = R.maxPx != null ? String(R.maxPx).replace(".", ",") : "1,00";
+      how.innerHTML = `Zorunlu süzgeç: vadeye kalan gün ≥ ${R.minDte || 19} (uzun vade puan kazandırır); varant fiyatı ${minP}–${maxP} TL (pahalılar listelenmez); hacim ≥ ${((R.minTv || 50000) / 1000).toFixed(0)} bin TL ve makas ≤ %${Math.round((R.maxSpread || 0.25) * 100)}. Hedef +%30 ile +%100 arasında denenir; beklenen değeri (olasılık × kazanç − (1 − olasılık) × zarar) en yüksek ve ≤ ${R.horizon || 10} işlem günü içinde makul olan seçilir. Sıralamada ayrıca kısa süre, düşük fiyat, uzun vade, likidite, haber ve teknik yön kullanılır. Satırdaki olasılık model tahminidir.`;
+    }
+    if (!el) return;
+    const bt = W && W.bt;
+    if (bt && bt.ok) {
+      const pct = String(bt.pct).replace(".", ",");
+      const avg = String(bt.avgDays).replace(".", ",");
+      el.innerHTML = `<b>İstatistik:</b> geçmişte bu listede olanların %${esc(pct)}'i ~${esc(avg)} işlem gününde hedefe ulaştı (${bt.nHit}/${bt.nPicks} aday, ${bt.nDays} bülten günü, ${vd(bt.from)}–${vd(bt.to)} Borsa İstanbul bültenleri). <b>Kesin değildir, yatırım tavsiyesi değildir.</b>`;
+    } else {
+      el.innerHTML = `Bu liste için yeterli bülten ölçümü yok; satırdaki olasılıklar <b>model tahminidir</b>. ${bt && bt.why ? esc(bt.why) : ""} <b>Kesin değildir, yatırım tavsiyesi değildir.</b>`;
+    }
+  }
   function renderOpp() {
     const tb = $("#vrOpp tbody"), th = $("#vrOpp thead");
     if (!tb) return;
-    th.innerHTML = `<tr><th>Kod</th><th>Dayanak</th><th>Tür</th><th class="r">Son</th><th class="r">Alış önerisi</th><th class="r">Satış (Hedef 1)</th><th class="r">Skor</th><th>Öneri / haber</th></tr>`;
+    th.innerHTML = `<tr>
+      <th>Kod</th><th>Dayanak</th><th>Tür</th>
+      <th class="r">Fiyat</th><th class="r">Kalan gün</th>
+      <th class="r">Alış</th><th class="r">Hedef satış</th>
+      <th>Tahmini satış</th><th class="r">Olasılık</th>
+      <th class="r">Potansiyel</th><th class="r">Stop</th>
+      <th>Gerekçe</th></tr>`;
     const opp = (W && W.opp) || [];
-    if (!opp.length) { tb.innerHTML = `<tr><td colspan="8" class="flat">Şu an skorlanan fırsat yok (vade, likidite veya seviye süzgecinden geçen varant bulunamadı).</td></tr>`; return; }
-    tb.innerHTML = opp.map(it => `<tr data-vr="${esc(it.c)}">
+    if (!opp.length) { tb.innerHTML = `<tr><td colspan="12" class="flat">Şu an kurala uyan varant yok (vade ≥ 19 gün, fiyat ≤ 1 TL, likidite ve yakın hedef süzgeci).</td></tr>`; return; }
+    tb.innerHTML = opp.map(it => {
+      const news = (it.hn || (W.news && W.news[it.u]) || []).map(h => h.u ? `<a href="${esc(h.u)}" target="_blank" rel="noopener">${esc(h.t)}</a>` : esc(h.t)).join(" · ");
+      const tgt = it.tgt != null ? it.tgt : it.t1;
+      return `<tr data-vr="${esc(it.c)}">
       <td class="code">${esc(it.c)}</td>
       <td class="code">${esc(it.u)}</td>
       <td>${typ(it.tp)}</td>
-      <td class="r">${fp(it.p)}${it.bp != null ? `<div class="small">${fpct(it.bp)} alışa</div>` : ""}</td>
+      <td class="r">${fp(it.p)}</td>
+      <td class="r">${it.dte != null ? it.dte : "—"}</td>
       <td class="r">${fp(it.buy)}</td>
-      <td class="r">${fp(it.t1)}${it.t1p != null ? `<div class="small">${fpct(it.t1p)}</div>` : ""}</td>
-      <td class="r"><b class="vr-score">${F2.format(it.sc)}</b></td>
-      <td class="vr-recell">${recBlock(it)}</td>
-    </tr>`).join("");
+      <td class="r">${fp(tgt)}</td>
+      <td>${it.etaDt ? esc(etaDate(it.etaDt)) : "—"}${it.etaD != null ? `<div class="small">~${it.etaD} işlem günü</div>` : ""}</td>
+      <td class="r">${it.ph != null ? fpctM(it.ph) : "—"}<div class="small flat">model tahmini</div></td>
+      <td class="r">${it.pot != null ? fpct(it.pot) : "—"}</td>
+      <td class="r">${fp(it.st)}</td>
+      <td class="vr-recell"><div class="vr-rec go"><p>${esc(it.rec || "")}</p>${news ? `<p class="vr-news">${news}</p>` : ""}</div></td>
+    </tr>`;
+    }).join("");
   }
 
   function filtered() {
@@ -198,6 +233,7 @@
       ? "Varant verisi henüz yok (güncelleme bekleniyor)."
       : `Kaynak: Borsa İstanbul Pay Piyasası günlük bülteni${W.date ? " (" + vd(W.date) + ")" : ""}. ${esc(W.delay || "")}`;
     fillFilters();
+    renderBt();
     renderOpp();
     renderList();
   }

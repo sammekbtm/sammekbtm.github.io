@@ -319,6 +319,7 @@ def main():
     print(f"sebep satırı bulunan hisse: {len(why)}")
     try:
         fetch_warrants()
+        fetch_warrant_history()
     except Exception as e:
         print("varant hata:", e)
     save("quotes.json", {"u": int(now), "mt": mt, "q": q, "sig": sig, "idx": idx, "why": why})
@@ -403,6 +404,103 @@ def fetch_warrants():
             return out
     print("UYARI: varant bülteni alınamadı", last_err)
     return None
+
+
+def fetch_warrant_history():
+    """Son ~60+ işlem günü varant bültenini data/thb_cache altına indirir (backtest).
+    Var olan günler atlanır. Site paketini şişirmemek için bu klasör gitignore + artifact dışı kalır."""
+    import io, zipfile, csv
+    cache = os.path.join(D, "thb_cache")
+    os.makedirs(cache, exist_ok=True)
+    today = dt.datetime.now(TR).date()
+    dates = []
+    d = today
+    for _ in range(120):
+        d -= dt.timedelta(days=1)
+        if d.weekday() < 5:
+            dates.append(d)
+            if len(dates) >= 70:
+                break
+    # eski dosyaları budamak için pencere
+    keep = {x.strftime("%Y%m%d") for x in dates}
+
+    def one(day):
+        ymd = day.strftime("%Y%m%d")
+        dest = os.path.join(cache, ymd + ".json")
+        if os.path.exists(dest):
+            try:
+                j = json.load(open(dest, encoding="utf-8"))
+                if j.get("n"):
+                    return "cached", day, j["n"]
+            except Exception:
+                pass
+        y, m = day.strftime("%Y"), day.strftime("%m")
+        last = None
+        for ses in ("1", "2", ""):
+            url = f"https://borsaistanbul.com/data/thb/{y}/{m}/thb{ymd}{ses}.zip"
+            r = get(url, tries=2)
+            if not r or r.status_code != 200 or not r.content.startswith(b"PK"):
+                last = getattr(r, "status_code", None)
+                continue
+            try:
+                z = zipfile.ZipFile(io.BytesIO(r.content))
+                raw = z.read(z.namelist()[0]).decode("cp1254")
+            except Exception as e:
+                last = f"zip {e}"
+                continue
+            items = []
+            for row in csv.DictReader(raw.splitlines(), delimiter=";"):
+                if (row.get("ENSTRUMAN GRUBU") or "") not in ("ECW", "EPW"):
+                    continue
+                code = (row.get("ISLEM  KODU") or "").strip().replace(".", "")
+                ad = (row.get("BULTEN ADI") or "").strip()
+                mobj = BULTEN_NAME.match(ad)
+                if not mobj or not code:
+                    continue
+                und, typ, ddmmyy, strike, iss, ratio = mobj.groups()
+                try:
+                    exp = dt.datetime.strptime(ddmmyy, "%d%m%y").date().isoformat()
+                except Exception:
+                    continue
+                px = _num(row.get("KAPANIS FIYATI"))
+                bid = _num(row.get("BEKLEYEN EN IYI ALIS"))
+                ask = _num(row.get("BEKLEYEN EN IYI SATIS"))
+                tv = _num(row.get("TOPLAM ISLEM HACMI")) or 0
+                items.append({
+                    "c": code, "u": und, "tp": typ, "x": exp, "k": _num(strike),
+                    "cr": _num(ratio), "p": px if px else None,
+                    "b": bid if bid else None, "a": ask if ask else None,
+                    "tv": round(tv, 2)
+                })
+            if not items:
+                last = "empty"
+                continue
+            out = {"date": day.isoformat(), "src": url, "n": len(items), "items": items}
+            tmp = dest + ".tmp"
+            json.dump(out, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, dest)
+            return "ok", day, len(items)
+        return "fail", day, last
+
+    ok = cached = fail = 0
+    t0 = time.time()
+    with ThreadPoolExecutor(6) as ex:
+        for st, day, info in ex.map(one, dates):
+            if st == "ok":
+                ok += 1
+            elif st == "cached":
+                cached += 1
+            else:
+                fail += 1
+    # pencere dışındakileri sil
+    for name in os.listdir(cache):
+        if name.endswith(".json") and name[:8] not in keep:
+            try:
+                os.remove(os.path.join(cache, name))
+            except Exception:
+                pass
+    n = len([x for x in os.listdir(cache) if x.endswith(".json")])
+    print(f"varant geçmiş: {n} bülten (yeni {ok}, önbellek {cached}, yok {fail}) {time.time()-t0:.0f}s")
 
 if __name__ == "__main__":
     main()

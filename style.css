@@ -521,7 +521,6 @@ footer{padding-bottom:90px}
 @media(max-width:800px){
   .vr-head{padding:12px}
   .vr-recell{min-width:180px}
-  #vrOpp th:nth-child(n+5),#vrOpp td:nth-child(n+5):not(:last-child){/* keep last (öneri) */}
   #vrList th.hide-s,#vrList td.hide-s{display:none}
 }
 
@@ -533,10 +532,14 @@ footer{padding-bottom:90px}
   #vrOpp td{display:block;border:0;padding:2px 0;white-space:normal;text-align:left}
   #vrOpp td.code{font-size:16px;color:#fff}
   #vrOpp td.r{text-align:left}
-  #vrOpp td:nth-child(4)::before{content:"Son: ";color:var(--dim);font-size:11px}
-  #vrOpp td:nth-child(5)::before{content:"Alış önerisi: ";color:var(--dim);font-size:11px}
-  #vrOpp td:nth-child(6)::before{content:"Satış (Hedef 1): ";color:var(--dim);font-size:11px}
-  #vrOpp td:nth-child(7)::before{content:"Skor: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(4)::before{content:"Fiyat: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(5)::before{content:"Kalan gün: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(6)::before{content:"Alış: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(7)::before{content:"Hedef satış: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(8)::before{content:"Tahmini satış: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(9)::before{content:"Olasılık: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(10)::before{content:"Potansiyel: ";color:var(--dim);font-size:11px}
+  #vrOpp td:nth-child(11)::before{content:"Stop: ";color:var(--dim);font-size:11px}
   #vrOpp .vr-recell{max-width:none;min-width:0}
 }
 
@@ -568,4 +571,10 @@ footer{padding-bottom:90px}
 @media(max-width:700px){
   .vr-tl{height:76px}
   .vr-tl-pt b,.vr-tl-pt i{font-size:10px}
+}
+
+.vr-bt{padding:8px 10px 0;color:var(--txt);font-size:13px;line-height:1.45}
+.vr-bt b{color:var(--amber)}
+@media(max-width:1100px){
+  #vrOpp th:nth-child(11),#vrOpp td:nth-child(11){/* stop may wrap */}
 }

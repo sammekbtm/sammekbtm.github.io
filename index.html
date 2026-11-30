@@ -13,7 +13,7 @@
 <meta name="application-name" content="sammekBTM">
 <meta name="apple-mobile-web-app-title" content="sammekBTM">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 <script>/* açılış animasyonu: her açılışta oynar (?nointro=1 ile atlanır) */
 if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add('intro-on');</script>
 </head>
@@ -149,8 +149,9 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
   <p class="disc vr-disc">Yatırım tavsiyesi değildir; varantlar kaldıraçlı ve risklidir. Öneriler dayanak hissenin teknik seviyeleri ve Google Haberler duygu skorundan kurallarla üretilir; kazanç garantisi yoktur.</p>
 
   <section class="supbox glass" id="vrOppBox">
-    <h2>FIRSAT VARANTLARI <small>teknik yön, haber duygusu, alışa yakın fiyat, risk/getiri ve likiditeyle skorlanır — kazanma ihtimali değil</small></h2>
-    <p class="vr-how" id="vrHow">Skor (0–100): %25 dayanak teknik yön / seviye yakınlığı + %25 güncel haber duygusu (alımda olumlu, satımda olumsuz) + %20 önerilen alışa yakınlık + %20 risk/getiri + %10 likidite. Vadeye 7 günden az kalan ve likiditesiz varantlar listelenmez. Backtest yoktur; bu bir olasılık yüzdesi değil, kural skorudur.</p>
+    <h2>ÖNERİLEN VARANTLAR <small>düşük fiyat, vade ≥ 19 gün, yakın kazanç potansiyeli</small></h2>
+    <p class="vr-how" id="vrHow">Zorunlu süzgeç: vadeye en az 19 takvim günü; varant fiyatı 0,03–1,00 TL (pahalılar listelenmez); uzun vade puan kazandırır. Yakın zamanda (≤ 10 işlem günü) hedefe ulaşma olasılığı ve beklenen getirisi yüksek olanlar üsttedir. Satırdaki olasılık model tahminidir.</p>
+    <p class="vr-bt" id="vrBt"></p>
     <div class="tablewrap"><table class="vr-table" id="vrOpp"><thead></thead><tbody><tr><td class="loading">Yükleniyor…</td></tr></tbody></table></div>
   </section>
 
@@ -200,8 +201,8 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
 <script src="intro.js?v=4"></script>
 <script src="engine.js?v=2"></script>
 <script src="app.js?v=9"></script>
-<script src="varant-model.js?v=1"></script>
-<script src="varants.js?v=2"></script>
+<script src="varant-model.js?v=2"></script>
+<script src="varants.js?v=3"></script>
 <script src="btm.js?v=1"></script>
 <script src="install.js?v=1"></script>
 </body>

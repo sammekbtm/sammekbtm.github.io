@@ -31,14 +31,17 @@ jobs:
             data/meta.json
             data/quotes.json
             data/lv
+            data/thb_cache
           key: data-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: data-
       - name: Verileri güncelle
         run: python scripts/update.py
       - name: Günlük emir seviyeleri + haber etkisi
         run: node scripts/levels.js
-      - name: Varant seviyeleri + fırsat listesi + haber cümleleri
+      - name: Varant seviyeleri + öneri listesi + backtest
         run: node scripts/warrants.js
+      - name: Bülten önbelleğini artifact dışına al
+        run: rm -rf data/thb_cache
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: "." }
