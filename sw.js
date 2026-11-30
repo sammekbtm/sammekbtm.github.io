@@ -1,7 +1,7 @@
 /* sammekBTM service worker: kabuk önbelleği + veriler için "önce ağ" (her zaman güncel), çevrimdışıysa son kayıtlı veri. */
-const V = "sbtm-v3";
+const V = "sbtm-v4";
 const SHELL = ["./", "index.html", "style.css", "engine.js", "app.js", "btm.js", "intro.js", "install.js", "manifest.json",
-  "assets/shark.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/favicon.png", "data/tickers.json", "data/quotes.json"];
+  "assets/shark.svg", "assets/icon-192.png", "assets/icon-512.png", "assets/favicon.png", "data/tickers.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, {cache: "reload"})).catch(() => {})))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 const keyOf = req => { const u = new URL(req.url); if (req.mode === "navigate") return new URL("index.html", self.registration.scope).href; u.search = ""; return u.href; };

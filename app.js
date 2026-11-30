@@ -34,6 +34,7 @@ function tickClock() {
   $("#clock").textContent = new Date().toLocaleTimeString("tr-TR", {timeZone: "Europe/Istanbul"});
   const o = marketOpen(); const el = $("#mkt"); el.textContent = o ? "PİYASA AÇIK" : "PİYASA KAPALI"; el.className = "mkt " + (o ? "open" : "closed");
   const s = Math.max(0, Math.round((nextAt - Date.now()) / 1000)); $("#next").textContent = "yenileme " + s + " sn";
+  if (typeof updLabel === "function") updLabel();
 }
 
 async function getJSON(u) { const r = await fetch(u + (u.includes("?") ? "&" : "?") + "t=" + Date.now(), {cache: "no-store"}); if (!r.ok) throw new Error(r.status); return r.json(); }
@@ -153,11 +154,14 @@ async function poll() {
   if (openCode && H) { const c = openCode; loadLV(c).then(() => { if (openCode === c) renderOrders(); }); }
   setTimeout(poll, 60000);
 }
-const pick = o => ({p: o.p, c: o.c, cp: o.cp, v: o.v, h: o.h, l: o.l, tv: o.tv, lt: o.lt});
+const pick = o => ({p: o.p, c: o.c, cp: o.cp, v: o.v, h: o.h, l: o.l, tv: o.tv, lt: o.lt, t: o.t});
 const snapshot = () => { const o = {}; for (const c in Q) o[c] = {p: Q[c].p}; return o; };
 function updLabel() {
+  const el = $("#upd"); if (!el) return;
   const live = LIVE_AT && Date.now() - LIVE_AT < 90000;
-  $("#upd").textContent = live ? "canlı akış " + new Date(LIVE_AT).toLocaleTimeString("tr-TR", {timeZone: "Europe/Istanbul"}) + " (~15 dk gecikmeli)" : trTime(META.mt) + " (borsa) · güncellendi " + trTime(META.u);
+  if (live) el.textContent = new Date(LIVE_AT).toLocaleTimeString("tr-TR", {timeZone: "Europe/Istanbul"}) + " (~15 dk gecikmeli, canlı akış)";
+  else if (META.mt) el.textContent = trTime(META.mt) + " (borsa) · dosya " + trTime(META.u);
+  else el.textContent = "—";
 }
 
 /* ---- canlı akış: TradingView tarayıcı tarama servisi (CORS açık, BIST ~15 dk gecikmeli) ---- */
@@ -166,23 +170,32 @@ const TV_COLS = ["name", "close", "change", "change_abs", "volume", "high", "low
 const LIVE_POLL = 15000;
 function introPrice(ts) { if (!window.INTRO) return; if (!ts || !Object.keys(Q).length) return INTRO.set("price", false, "Fiyatlar doğrulanamadı");
   INTRO.set("price", true, `Fiyatlar güncellendi — borsa saati ${new Date(ts * 1000).toLocaleTimeString("tr-TR", {timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit"})}`); }
-async function livePoll() {
+async function tvScan(body, ms = 12000) {
+  const ac = new AbortController();
+  const to = setTimeout(() => ac.abort(), ms);
   try {
-    const body = JSON.stringify({columns: TV_COLS, filter: [{left: "type", operation: "equal", right: "stock"}], range: [0, 2000]});
+    const r = await fetch(TV_URL, {method: "POST", body: JSON.stringify(body), headers: {"Content-Type": "text/plain"}, signal: ac.signal, cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  } finally { clearTimeout(to); }
+}
+async function livePoll() {
+  let wait = LIVE_POLL;
+  try {
     const [a, b] = await Promise.all([
-      fetch(TV_URL, {method: "POST", body, headers: {"Content-Type": "text/plain"}}).then(r => r.json()),
-      fetch(TV_URL, {method: "POST", body: JSON.stringify({columns: TV_COLS, symbols: {tickers: ["BIST:XU100", "BIST:XU030", "BIST:XBANK"]}}), headers: {"Content-Type": "text/plain"}}).then(r => r.json())]);
+      tvScan({columns: TV_COLS, filter: [{left: "type", operation: "equal", right: "stock"}], range: [0, 2000]}),
+      tvScan({columns: TV_COLS, symbols: {tickers: ["BIST:XU100", "BIST:XU030", "BIST:XBANK"]}})]);
     if (!a?.data?.length) throw new Error("boş");
     prevQ = snapshot(); const t = Math.floor(Date.now() / 1000) - 900; let n = 0;
     const apply = (o, d) => { const [, p, cp, c, v, h, l, tv] = d; if (p == null) return false;
-      o.p = p; o.cp = cp; o.c = c; o.v = v; o.h = h; o.l = l; if (tv != null) o.tv = Math.round(tv); o.lt = t; return true; };
+      o.p = p; o.cp = cp; o.c = c; o.v = v; o.h = h; o.l = l; if (tv != null) o.tv = Math.round(tv); o.lt = t; o.t = t; return true; };
     for (const it of a.data) { const code = it.d[0]; if (!Q[code]) continue; if (apply(Q[code], it.d)) { n++; (LIVE[code] = LIVE[code] || []).push([t, it.d[1], it.d[4]]); if (LIVE[code].length > 3000) LIVE[code].shift(); } }
     for (const it of b?.data || []) { const k = it.d[0]; if (!IDX[k]) IDX[k] = {}; apply(IDX[k], it.d); (LIVE[k] = LIVE[k] || []).push([t, it.d[1], it.d[4]]); }
     if (n > 100) { LIVE_AT = Date.now(); updLabel(); renderAll(); if (openCode) renderDetailHead(openCode, true);
       window.INTRO?.set("live", true, `Canlı akış bağlandı — ${n} hisse (~15 dk gecikmeli)`); introPrice(t); }
-    else { window.INTRO?.set("live", false, "Canlı akış yanıt vermedi — son kayıtlı veri gösteriliyor"); introPrice(META.mt); }
-  } catch (e) { console.warn("canlı akış alınamadı, dosya verisi kullanılıyor", e); window.INTRO?.set("live", false, "Canlı akış alınamadı — son kayıtlı veri gösteriliyor"); introPrice(META.mt); }
-  nextAt = Date.now() + LIVE_POLL; setTimeout(livePoll, LIVE_POLL);
+    else { window.INTRO?.set("live", false, "Canlı akış yanıt vermedi — son kayıtlı veri gösteriliyor"); introPrice(META.mt); wait = 5000; }
+  } catch (e) { console.warn("canlı akış alınamadı, dosya verisi kullanılıyor", e); window.INTRO?.set("live", false, "Canlı akış alınamadı — son kayıtlı veri gösteriliyor"); introPrice(META.mt); wait = 5000; }
+  nextAt = Date.now() + wait; setTimeout(livePoll, wait);
 }
 
 /* ---------------- detail ---------------- */
@@ -213,7 +226,7 @@ function renderDetailHead(c, live) {
   $("#dhead").innerHTML = `<div class="sumcard ${cls(q.cp)}"><div class="sc-id"><div class="code">${c}</div><div class="nm">${esc(t.n)}</div><div class="sec">${esc(t.s)}</div></div>
     <div class="sc-px"><div class="px ${cls(q.cp)}" data-p="${q.p}">${fp(q.p)} ₺</div><div class="ch ${cls(q.cp)}">${arrow} ${q.c == null ? "—" : (q.c > 0 ? "+" : "") + (q.p >= 1 ? F2 : nf(4)).format(q.c)} ₺ (${fpct(q.cp)}) · ${word}</div>
     <div class="dayr" title="Bugünkü en düşük ve en yüksek fiyat arasında şu anki konum"><span>${fp(q.l)}</span><div class="dbar2"><i style="left:${dpos}%"></i></div><span>${fp(q.h)}</span></div>
-    <div class="when">Bugünkü en düşük – en yüksek · Borsa zamanı ${q.t ? trTime(q.t) : "—"} · ~15 dk gecikmeli</div></div></div>`;
+    <div class="when">Bugünkü en düşük – en yüksek · Son güncelleme ${q.t ? trTime(q.t) : "—"} · ~15 dk gecikmeli${LIVE_AT && Date.now() - LIVE_AT < 90000 ? ", canlı akış" : ""}</div></div></div>`;
   $("#dstats").innerHTML = `<details class="morex"${wasOpen ? " open" : ""}><summary>📊 Detaylı veriler <span class="flat">(hacim, piyasa değeri, RSI, ortalamalar…)</span></summary>
     <div class="stats">
       <div><span>ÖNCEKİ KAPANIŞ</span><b>${fp(q.pc)}</b></div><div><span>GÜN İÇİ DÜŞÜK / YÜKSEK</span><b>${fp(q.l)} / ${fp(q.h)}</b></div>

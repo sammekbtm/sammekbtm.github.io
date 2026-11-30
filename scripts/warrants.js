@@ -285,7 +285,7 @@ fs.writeFileSync(path.join(D, "wr", "_meta.json"), JSON.stringify({date: today, 
 const out = {
   u: Math.round(now), date: raw.date, src: raw.src, levelsDate: today,
   n: items.length, eq: items.filter(x => loadLV(x.u)).length,
-  delay: "Fiyatlar Borsa İstanbul Pay Piyasası günlük bülteninin kapanışıdır (seans içi canlı kotasyon değildir).",
+  delay: "Fiyatlar Borsa İstanbul Pay Piyasası günlük bülteninin kapanışıdır (seans içi ücretsiz canlı kotasyon yoktur). Bugünün bülteni yayınlanınca otomatik çekilir.",
   etaHow: "Tahmini satış zamanı: dayanak için tarihsel volatilite ve getiri eğilimiyle GBM ilk geçiş olasılığı; o tarihte varant Black-Scholes ile (kalan vade, zaman değer kaybı dahil) fiyatlanır. İhtimal model tahminidir, garanti değildir.",
   rule: {minDte: Pick.RULE.minDte, minPx: Pick.RULE.minPx, maxPx: Pick.RULE.maxPx, horizon: Pick.RULE.horizon, minP: Pick.RULE.minP, minTv: Pick.RULE.minTv, maxSpread: Pick.RULE.maxSpread, tgt: "+%30–%100", maxList: Pick.RULE.maxList},
   items, opp, unders, news: newsAll, up, bt,
