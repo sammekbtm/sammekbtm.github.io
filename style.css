@@ -578,3 +578,26 @@ footer{padding-bottom:90px}
 @media(max-width:1100px){
   #vrOpp th:nth-child(11),#vrOpp td:nth-child(11){/* stop may wrap */}
 }
+
+
+/* Varant satır/kart sağ üst: Güven yüzdesi + kalan gün */
+#vrOpp tbody tr, #vrList tbody tr { position: relative; transform: translateZ(0); }
+#vrOpp th, #vrList th { position: static; top: auto; }
+#vrOpp td:last-child, #vrList td:last-child { padding-right: 112px; }
+@media(min-width:701px){ #vrOpp td, #vrList td { padding-top: 18px; padding-bottom: 18px; } }
+.vr-guven { position: absolute; top: 6px; right: 10px; text-align: right; line-height: 1.15; z-index: 2; pointer-events: none; min-width: 92px; }
+.vr-guven .lab { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
+.vr-guven b { display: block; font-family: var(--mono); font-size: 17px; color: var(--amber); font-weight: 800; }
+.vr-guven .dte { display: block; margin-top: 2px; font-size: 11.5px; color: #d7dee7; font-weight: 600; white-space: nowrap; }
+@media(max-width:700px){
+  #vrOpp tbody tr, #vrList tbody tr { padding: 12px 96px 12px 12px; }
+  #vrOpp td:last-child, #vrList td:last-child { padding-right: 0; }
+  .vr-guven { top: 10px; right: 10px; }
+  #vrList thead { display: none; }
+  #vrList, #vrList tbody { display: block; width: 100%; }
+  #vrList tr { display: block; margin: 8px 0 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); }
+  #vrList td { display: block; border: 0; padding: 2px 0; white-space: normal; text-align: left; }
+  #vrList td.code { font-size: 16px; color: #fff; }
+  #vrList td.r { text-align: left; }
+  #vrList td[data-lab]::before { content: attr(data-lab) ": "; color: var(--dim); font-size: 11px; }
+}

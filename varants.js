@@ -55,6 +55,25 @@
     if (p == null) return "—";
     return "%" + nf(p * 100 >= 10 || p * 100 === 0 ? 0 : 1).format(p * 100);
   }
+  function guvenPh(it) {
+    if (it && it.ph != null && isFinite(it.ph)) return it.ph;
+    const tgt = it && (it.tgt != null ? it.tgt : it.t1);
+    const e = etaOf(it, tgt);
+    return e && e.ph != null && isFinite(e.ph) ? e.ph : null;
+  }
+  function dteLeft(it) {
+    if (!it || it.dte == null) return "—";
+    if (it.dte <= 0) return "Vade doldu";
+    return it.dte + " gün kaldı";
+  }
+  function guvenBadge(it) {
+    const ph = guvenPh(it);
+    const pct = ph == null ? "—" : fpctM(ph);
+    const tip = ph == null
+      ? "Bu varant için model hedef olasılığı yok"
+      : "Güven: modelin hedefe ulaşma olasılığı (tahmindir, garanti değildir)";
+    return `<div class="vr-guven" title="${esc(tip)}"><span class="lab">Güven</span><b>${pct}</b><span class="dte">${esc(dteLeft(it))}</span></div>`;
+  }
   function etaOf(it, P) {
     const M = window.VRMODEL, u = W && W.up && W.up[it.u];
     if (!M || !u || !(it.sg > 0) || !(P > 0) || !it.x) return null;
@@ -154,7 +173,7 @@
       const news = (it.hn || (W.news && W.news[it.u]) || []).map(h => h.u ? `<a href="${esc(h.u)}" target="_blank" rel="noopener">${esc(h.t)}</a>` : esc(h.t)).join(" · ");
       const tgt = it.tgt != null ? it.tgt : it.t1;
       return `<tr data-vr="${esc(it.c)}">
-      <td class="code">${esc(it.c)}</td>
+      <td class="code">${esc(it.c)}${guvenBadge(it)}</td>
       <td class="code">${esc(it.u)}</td>
       <td>${typ(it.tp)}</td>
       <td class="r">${fp(it.p)}</td>
@@ -206,11 +225,11 @@
     const shown = rows.slice(0, LIMIT);
     $("#vrCnt").textContent = `${shown.length} / ${rows.length} · bültende ${W.n || 0} varant`;
     tb.innerHTML = shown.map(it => `<tr data-vr="${esc(it.c)}">
-      <td class="code">${esc(it.c)}</td><td class="code">${esc(it.u)}</td><td>${typ(it.tp)}</td>
-      <td class="r">${fp(it.k)}</td><td>${vd(it.x)}${it.dte != null ? ` <span class="flat">(${it.dte}g)</span>` : ""}</td>
-      <td class="r">${fp(it.p)}</td><td class="r">${fp(it.buy)}</td><td class="r">${fp(it.t1)}</td>
-      <td class="r">${it.tv != null ? nf(0).format(Math.round(it.tv)) : "—"}</td>
-      <td>${warnTags(it.w)}</td>
+      <td class="code">${esc(it.c)}${guvenBadge(it)}</td><td class="code">${esc(it.u)}</td><td data-lab="Tür">${typ(it.tp)}</td>
+      <td class="r" data-lab="Kullanım">${fp(it.k)}</td><td data-lab="Vade">${vd(it.x)}</td>
+      <td class="r" data-lab="Son">${fp(it.p)}</td><td class="r" data-lab="Alış önerisi">${fp(it.buy)}</td><td class="r" data-lab="Satış (Hedef 1)">${fp(it.t1)}</td>
+      <td class="r" data-lab="Hacim (TL)">${it.tv != null ? nf(0).format(Math.round(it.tv)) : "—"}</td>
+      <td data-lab="Uyarı">${warnTags(it.w)}</td>
     </tr>`).join("") || `<tr><td colspan="10" class="flat">Eşleşen varant yok.</td></tr>`;
     const more = $("#vrMoreBox");
     if (more) more.hidden = rows.length <= LIMIT;
