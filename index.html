@@ -13,7 +13,7 @@
 <meta name="application-name" content="sammekBTM">
 <meta name="apple-mobile-web-app-title" content="sammekBTM">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <script>/* açılış animasyonu: her açılışta oynar (?nointro=1 ile atlanır) */
 if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add('intro-on');</script>
 </head>
@@ -67,20 +67,21 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
   <section class="hint" id="hint">💡 <b>Nasıl kullanılır?</b> Bir hisseye dokun → fiyat, grafik, alış/satış önerisi ve haberler açılır. <b>☆</b> yıldıza dokun → favorilerine eklenir (bu cihazda saklanır). Üstteki kutudan istediğin hisseyi ara. <button class="x" id="hintx" aria-label="İpucunu kapat">✕</button></section>
 
   <section class="supbox glass" id="supports">
-    <h2>GÜÇLÜ DESTEK ÖNERİLERİ <small>fiyatı güçlü destek alışına yakın, kazanç/risk oranı en az 1,5 olan hisseler</small></h2>
+    <h2>GÜÇLÜ DESTEK ÖNERİLERİ <small>şu an düşüşte, 5 işlem günü içinde toparlanma ihtimali ≥ %50 olan hisseler (geçmiş veriyle kalibre)</small></h2>
     <div class="tablewrap">
     <table class="suptable" id="b-sup">
       <thead><tr>
         <th>Kod</th><th class="r">Son</th>
-        <th class="r">Güçlü destek alışı</th>
-        <th class="r">Hedef 1</th>
-        <th class="r">Stop</th>
+        <th class="r">Hedef</th>
+        <th class="r">Tahmini süre</th>
         <th class="r">Güven</th>
+        <th>Gerekçe</th>
       </tr></thead>
       <tbody><tr><td colspan="6" class="loading">Öneriler yükleniyor…</td></tr></tbody>
     </table>
     </div>
-    <p class="disc">Kurallarla otomatik seçilir; fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.</p>
+    <button class="supmore" id="supMore" type="button" hidden></button>
+    <p class="disc" id="supHow">Kurallarla otomatik seçilir; fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.</p>
   </section>
 
   <section class="kk glass" id="kirilim">
@@ -200,7 +201,7 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
 </footer>
 <script src="intro.js?v=4"></script>
 <script src="engine.js?v=2"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 <script src="varant-model.js?v=3"></script>
 <script src="varants.js?v=5"></script>
 <script src="btm.js?v=1"></script>
