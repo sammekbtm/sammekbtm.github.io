@@ -44,17 +44,20 @@ function planFor(w, ctx) {
   const stop = (w.st != null && w.st < buy) ? w.st : null;
   const L = ctx.lv && ctx.lv[w.u];
   const nn = ctx.nn && ctx.nn[w.u];
-  const tr = (U && U.trend) || VM.trendFromCloses(ctx.closes && ctx.closes[w.u]) || {};
+  const tr = VM.trendFromCloses(ctx.closes && ctx.closes[w.u]) || {};
+  const trend = (U && U.trend != null) ? U.trend : tr.trend;
+  const res = (L && L.t1 && L.t1.p) || (U && U.res != null ? U.res : tr.res);
+  const reg = (L && L.reg) || (U && U.reg) || tr.reg;
   const pl = VM.bestPlan({
     buy, stop, S, K: w.k, cr: w.cr, call, sig, mu: mu0, hv,
     today, exp: w.x,
     extras: [w.t1, w.t2].filter(x => x > 0),
-    reg: (L && L.reg) || tr.reg,
-    news: nn ? nn.s : 0,
-    trend: tr.trend,
-    res: (L && L.t1 && L.t1.p) || tr.res
+    reg, news: nn ? nn.s : 0, trend, res
   });
   if (!pl || !(pl.ev > 0)) return null;
+  // Güven > %50: yuvarlanmış yüzde en az 51; hedefe zaten ulaşılmış (ph≈1, d=0) elenir.
+  if (!(pl.p > 0.5) || Math.round(pl.p * 100) < 51) return null;
+  if (pl.p >= 0.999 || pl.d === 0) return null;
   const align = alignScore(call, L, nn);
   const sc = VM.rankScore(pl, Object.assign({}, w, {buy, dte: w.dte != null ? w.dte : VM.dteOn(today, w.x)}), align);
   return {buy, stop, pl, sc, align, sig, mid};
@@ -67,7 +70,7 @@ function pickList(items, ctx) {
     if (!got) continue;
     cands.push({w, got});
   }
-  cands.sort((a, b) => b.got.sc - a.got.sc || b.got.pl.ev - a.got.pl.ev);
+  cands.sort((a, b) => b.got.pl.p - a.got.pl.p || b.got.pl.ev - a.got.pl.ev);
   const out = [], perU = {};
   for (const row of cands) {
     const u = row.w.u;
@@ -167,7 +170,7 @@ function runBacktest(dir, histRows, opts) {
     from: dates[0],
     to: dates[dates.length - 1],
     nBulletins: use.length,
-    rule: `vade≥${RULE.minDte}g, fiyat ${RULE.minPx}–${RULE.maxPx} TL, ufuk ${horizon} işlem günü, hedef +%30–%100`
+    rule: `vade≥${RULE.minDte}g, fiyat ${RULE.minPx}–${RULE.maxPx} TL, ufuk ${horizon} işlem günü, Güven>%50, hedef +%15–%100`
   };
 }
 

@@ -145,7 +145,7 @@
     if (how) {
       const minP = R.minPx != null ? String(R.minPx).replace(".", ",") : "0,03";
       const maxP = R.maxPx != null ? String(R.maxPx).replace(".", ",") : "1,00";
-      how.innerHTML = `Zorunlu süzgeç: vadeye kalan gün ≥ ${R.minDte || 19} (uzun vade puan kazandırır); varant fiyatı ${minP}–${maxP} TL (pahalılar listelenmez); hacim ≥ ${((R.minTv || 50000) / 1000).toFixed(0)} bin TL ve makas ≤ %${Math.round((R.maxSpread || 0.25) * 100)}. Hedef +%30 ile +%100 arasında denenir; beklenen değeri (olasılık × kazanç − (1 − olasılık) × zarar) en yüksek ve ≤ ${R.horizon || 10} işlem günü içinde makul olan seçilir. Sıralamada ayrıca kısa süre, düşük fiyat, uzun vade, likidite, haber ve teknik yön kullanılır. Satırdaki olasılık model tahminidir.`;
+      how.innerHTML = `Zorunlu süzgeç: Güven (hedefe ulaşma olasılığı) %50’nin üstünde; vadeye kalan gün ≥ ${R.minDte || 19}; varant fiyatı ${minP}–${maxP} TL; hacim ≥ ${((R.minTv || 50000) / 1000).toFixed(0)} bin TL ve makas ≤ %${Math.round((R.maxSpread || 0.25) * 100)}. Hedef +%15 ile +%100 arasında gerçek modelle denenir; beklenen değeri pozitif ve ≤ ${R.horizon || 10} işlem günü içinde olan, eşiği geçen plan seçilir. Zaten hedefe ulaşmış durumlar alınmaz. Sıra Güven’e göredir (yüksekten düşüğe); dayanak başına en fazla ${R.maxPerU || 2} varant. Satırdaki olasılık model tahminidir.`;
     }
     if (!el) return;
     const bt = W && W.bt;

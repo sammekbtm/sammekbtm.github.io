@@ -224,10 +224,10 @@
     minTv: 50000,
     maxSpread: 0.25,
     horizon: 10,
-    minP: 0.20,
-    maxPerU: 3,
-    maxList: 12,
-    tgtRets: [0.30, 0.40, 0.50, 0.60, 0.75, 1.00],
+    minP: 0.50,
+    maxPerU: 2,
+    maxList: 40,
+    tgtRets: [0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 0.60, 0.75, 1.00],
     horizons: [3, 5, 7, 10]
   };
 
