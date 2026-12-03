@@ -88,7 +88,8 @@ function main() {
     const news = (rd(path.join(ND, c + ".json")) || {}).n || [], nn = E.newsScore(news, nowS);
     if (nn.s <= NEWS_VETO) { vetoed++; continue; }
     const [r1, r3, r5, r20, rsi, dLow20, dLow50, dd20, gap20, gap50, ma2050, volR, atr] = f.x;
-    const w = [`5 günde %${f1(r5)}`.replace("%-", "%−"), `RSI ${Math.round(rsi)}${rsi <= 35 ? " (aşırı satım)" : ""}`, `20 günlük dibe %${f1(dLow20)} uzak`, `zirveden %${f1(dd20)} geri`];
+    const sg = v => (v > 0 ? "%+" : "%") .concat(f1(v)).replace("-", "−");
+    const w = [(r1 <= -1.5 ? `son gün ${sg(r1)}, ` : "") + (r3 <= -1.5 ? `3 günde ${sg(r3)}, ` : "") + `5 günde ${sg(r5)}`, `RSI ${Math.round(rsi)}${rsi <= 35 ? " (aşırı satım)" : ""}`, `20 günlük dibe %${f1(dLow20)} uzak`, `zirveden %${f1(dd20)} geri`];
     if (volR >= 1.3) w.push(`hacim ${f1(volR)}× ortalama`);
     w.push(gap50 < 0 ? `50 günlük ortalamanın %${f1(-gap50)} altında` : `50 günlük ortalamanın üstünde (trend korunuyor)`);
     const lv = L(c); if (lv && lv.db && Math.abs(p - lv.db.p) / p <= 0.04) w.push(`güçlü destek ${f1(lv.db.p, 2)}`);
