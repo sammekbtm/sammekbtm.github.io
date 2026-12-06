@@ -134,7 +134,7 @@ function renderSupports() {
     return `<tr data-c="${esc(it.c)}" tabindex="0">
       <td class="code">${esc(it.c)}</td>
       <td class="r" data-f="p">${fp(p)}${q.cp != null ? ` <span class="pill ${cls(q.cp)}">${fpct(q.cp)}</span>` : ""}</td>
-      <td class="r"><span class="sv"><b class="mono">${fp(it.buy)}</b> <span class="flat">${pc(it.buy, p) || ""}</span><small class="flat">gerçekleşme %${it.fl}</small></span></td>
+      <td class="r"><span class="sv"><b class="mono">${fp(it.buy)}</b> <span class="flat">${Math.abs(it.buy / p - 1) < 0.0005 ? "güncel fiyatta" : pc(it.buy, p)}</span><small class="flat">gerçekleşme %${it.fl}</small></span></td>
       <td class="r"><span class="sv"><b class="mono">${fp(it.tg)}</b> <span class="up">${pc(it.tg, it.buy)}</span><small class="flat">alıştan; R/K ${F1.format(it.rr)}</small></span></td>
       <td class="r"><span class="sv"><b class="mono">${fp(it.st)}</b> <span class="down">${pc(it.st, it.buy)}</span></span></td>
       <td class="r"><span class="sv"><span class="supconf">%${it.g}</span><small class="flat">birleşik %${it.j}</small></span></td>
