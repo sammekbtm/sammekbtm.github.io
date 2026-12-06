@@ -97,3 +97,54 @@ function buildSamples(P) {
   return rows;
 }
 module.exports = {HORIZON, MIN_TURN, EMBARGO, TARGETS, FEATS, features, isSetup, prep, buildSamples, fitScaler, zs, fitLogit, predictRaw, isotonic, applyIso, platt, applyPlatt, wilson, avg};
+
+/* ===== Alış (giriş) modeli: limit / destek / kırılım emirleri =====
+   Kurulum günü i kapanışından sonra sonraki FILL_DAYS işlem gününde emrin dolması, dolduktan sonra
+   HORIZON işlem günü içinde hedefe (alış × 1.03) stop'tan ÖNCE değmesi. Aynı gün hem stop hem hedef olursa
+   (sıra bilinmediği için) başarısız sayılır; dolum günü sonrası günler değerlendirilir. */
+const FILL_DAYS = 3, GRID_A = [0, 0.4, 0.8, 1.2], STOP_ATR = 2, STOP_MIN = +process.env.SMIN || 0.04, STOP_MAX = +process.env.SMAX || 0.07, TGT = 0.03;
+const tickSize = p => p < 20 ? 0.01 : p < 50 ? 0.02 : p < 100 ? 0.05 : p < 250 ? 0.1 : p < 500 ? 0.25 : p < 1000 ? 0.5 : p < 2500 ? 1 : 2.5;
+const rtk = (x, up) => { const t = tickSize(x); return +((up ? Math.ceil(x / t - 1e-9) : Math.round(x / t)) * t).toFixed(2); };
+function atrAt(S, i) { let tr = 0; for (let k = i - 13; k <= i; k++) tr += Math.max(S.h[k] - S.l[k], Math.abs(S.h[k] - S.c[k - 1]), Math.abs(S.l[k] - S.c[k - 1])); return tr / 14; }
+// aday giriş emirleri (yalnızca i ve öncesi veriyle)
+function entries(S, i) {
+  const ref = S.c[i], A = atrAt(S, i), out = [], seen = new Set();
+  const add = (type, buy, kind) => { buy = rtk(buy); const a = (ref - buy) / A; if (kind === "stop" ? !(a < 0 && a >= -1.0) : !(a >= 0 && a <= 1.6)) return; if (!(buy > 0) || seen.has(type + "|" + buy)) return; seen.add(type + "|" + buy);
+    out.push({type, buy, a, stop: rtk(buy * (1 - Math.min(STOP_MAX, Math.max(STOP_MIN, STOP_ATR * A / ref)))), tg: rtk(buy * (1 + TGT), true), kind: kind || "limit"}); };
+  for (const a of GRID_A) add(0, ref - a * A);
+  let lo5 = Infinity, lo20 = Infinity, lo50 = Infinity;
+  for (let k = i - 4; k <= i; k++) lo5 = Math.min(lo5, S.l[k]); for (let k = i - 19; k <= i; k++) lo20 = Math.min(lo20, S.l[k]); for (let k = i - 49; k <= i; k++) lo50 = Math.min(lo50, S.l[k]);
+  for (const lv of [lo5, lo20, lo50]) add(1, lv + 0.1 * A);          // destek üstüne limit alış
+  add(2, S.h[i] + tickSize(S.h[i]), "stop");                          // dünün tepesi aşılırsa al (kırılım teyidi)
+  return {ref, A, list: out};
+}
+// simülasyon: gerçek sonraki mumlarla
+function simEntry(S, i, e) {
+  if (i + FILL_DAYS + HORIZON + 1 >= S.n) return null;
+  let f = -1;
+  for (let k = i + 1; k <= i + FILL_DAYS; k++) { if (e.kind === "stop" ? S.h[k] >= e.buy : S.l[k] <= e.buy) { f = k; break; } }
+  if (f < 0) return {fill: 0};
+  // Güven hedefi: dolumdan sonraki 5 işlem günü içinde hedefe (gün içi tepe) değme (dolum günü sayılmaz; stop'tan bağımsız)
+  let win = 0, hd = 0, stopFirst = 0, ret = null, stopped = S.l[f] <= e.stop;
+  if (stopped) { ret = e.stop / e.buy - 1; stopFirst = 1; }
+  for (let k = f + 1; k <= f + HORIZON; k++) { const hitStop = S.l[k] <= e.stop, hitT = S.h[k] >= e.tg;
+    if (!win && hitT) { win = 1; hd = k - f; }
+    if (!stopped && hitStop) { stopped = true; stopFirst = win && hd < k - f ? 0 : 1; if (ret == null) ret = e.stop / e.buy - 1; }  // aynı gün: sıra bilinmez, stop önce sayılır
+    if (!stopped && hitT && ret == null) ret = e.tg / e.buy - 1; }
+  if (ret == null) ret = S.c[f + HORIZON] / e.buy - 1; // ne hedef ne stop: 5. gün kapanışında çık
+  return {fill: 1, win, fd: f - i, hd, ret, stopFirst};
+}
+const entryX = (x, e) => x.concat([e.a, e.a * e.a, e.type === 1 ? 1 : 0, e.type === 2 ? 1 : 0, (e.tg / e.buy - 1) * 100 / x[12], (e.buy - e.stop) / e.buy * 100 / x[12]]);
+function buildEntrySamples(P) {
+  const rows = [];
+  for (const code in P.all) { const S = P.all[code];
+    for (let i = 60; i < S.n - FILL_DAYS - HORIZON - 1; i++) {
+      const f = features(S, i); if (!f || !isSetup(f)) continue;
+      const E = entries(S, i);
+      for (const e of E.list) { const r = simEntry(S, i, e); if (!r) continue;
+        rows.push({code, date: S.d[i], x: entryX(f.x, e), fill: r.fill, win: r.win || 0, ret: r.ret || 0, sf: r.stopFirst || 0, hd: r.hd || 0, fd: r.fd || 0, type: e.type, a: e.a, sk: code + "|" + S.d[i]}); } } }
+  rows.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return rows;
+}
+module.exports.FILL_DAYS = FILL_DAYS; module.exports.STOP_ATR = STOP_ATR; module.exports.TGT = TGT; module.exports.entries = entries; module.exports.entryX = entryX;
+module.exports.buildEntrySamples = buildEntrySamples; module.exports.simEntry = simEntry; module.exports.rtk = rtk;

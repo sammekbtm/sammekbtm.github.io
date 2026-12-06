@@ -118,34 +118,36 @@ let SUP_ALL = false;
 function renderSupports() {
   const el = $("#b-sup"); if (!el) return;
   const tb = el.querySelector("tbody"); if (!tb) return;
-  const more = $("#supMore"), how = $("#supHow");
-  const items = SUP && SUP.v === 2 && SUP.items ? SUP.items : null;
-  if (!items) { tb.innerHTML = `<tr><td colspan="6" class="loading">Öneriler yükleniyor…</td></tr>`; if (more) more.hidden = true; return; }
-  const bt = SUP.bt || {};
+  const more = $("#supMore"), how = $("#supHow"), stamp = $("#supStamp");
+  const items = SUP && SUP.v === 3 && SUP.items ? SUP.items : null;
+  if (!items) { tb.innerHTML = `<tr><td colspan="7" class="loading">Öneriler yükleniyor…</td></tr>`; if (more) more.hidden = true; return; }
+  const bt = SUP.bt || {}, pct1 = x => (x * 100).toFixed(1).replace(".", ","), dmy = d => d ? d.split("-").reverse().join(".") : "";
   const shown = SUP_ALL ? items : items.slice(0, 10);
-  const asof = SUP.asof ? SUP.asof.split("-").reverse().join(".") : "";
-  const few = items.length < 5;
+  const calcAt = SUP.u ? new Date(SUP.u * 1000).toLocaleString("tr-TR", {timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
+  if (stamp) stamp.innerHTML = `Hesaplandı: <b class="mono">${calcAt}</b> · dayanak mum: <b class="mono">${dmy(SUP.asof)}</b> kapanışı · her güncellemede yeniden hesaplanır`;
   const note = items.length === 0
-    ? `<tr><td colspan="6" class="empty">Bugün kriteri geçen hisse yok: ${SUP.nSetup ?? 0} hisse düşüşte, ancak hiçbirinde geçmişle kalibre edilmiş Güven %50’yi aşmıyor${SUP.vetoed ? " (haber tonu olumsuz olanlar elendi)" : ""}.</td></tr>` : "";
-  const pc = (x, p) => { if (x == null || !p) return ""; const v = (x / p - 1) * 100; return (v > 0 ? "+" : v < 0 ? "−" : "") + "%" + F1.format(Math.abs(v)); };
-  tb.innerHTML = (few && items.length ? `<tr class="supnote"><td colspan="6">Bugün kriteri geçen hisse az: yalnızca ${items.length} hisse Güven ≥ %50 koşulunu sağlıyor.</td></tr>` : "") + note + shown.map(it => {
+    ? `<tr><td colspan="7" class="empty">Bugün kriteri geçen hisse yok: ${SUP.nSetup ?? 0} hisse düşüşte, ancak hiçbirinde alış gerçekleşme ve Güven (≥ %50) birlikte sağlanmıyor${SUP.vetoed ? " (haber tonu olumsuz olanlar elendi)" : ""}.</td></tr>` : "";
+  const pc = (x, b) => { if (x == null || !b) return ""; const v = (x / b - 1) * 100; return (v > 0 ? "+" : v < 0 ? "−" : "") + "%" + F1.format(Math.abs(v)); };
+  tb.innerHTML = (items.length && items.length < 5 ? `<tr class="supnote"><td colspan="7">Bugün kriteri geçen hisse az: yalnızca ${items.length} hisse koşulları sağlıyor.</td></tr>` : "") + note + shown.map(it => {
     const q = Q[it.c] || {}, p = q.p ?? it.p;
     const nw = it.nw ? `<span class="supnews ${it.nw.tone > 0 ? "pos" : "neg"}">${it.nw.tone > 0 ? "▲ Olumlu haber" : "▼ Haber"}: ${it.nw.u ? `<a href="${esc(it.nw.u)}" target="_blank" rel="noopener">${esc(it.nw.t)}</a>` : esc(it.nw.t)}</span>` : `<span class="supnews flat">Güncel haber etkisi yok (nötr)</span>`;
     return `<tr data-c="${esc(it.c)}" tabindex="0">
       <td class="code">${esc(it.c)}</td>
       <td class="r" data-f="p">${fp(p)}${q.cp != null ? ` <span class="pill ${cls(q.cp)}">${fpct(q.cp)}</span>` : ""}</td>
-      <td class="r"><b class="mono">${fp(it.tg)}</b> <span class="up">${pc(it.tg, p)}</span></td>
-      <td class="r"><span>~${it.d ? (it.d[0] === it.d[1] ? it.d[0] : it.d[0] + "–" + it.d[1]) : "1–3"}<span class="flat"> iş günü (en çok 5)</span></span></td>
-      <td class="r"><span class="supconf">%${it.g}</span></td>
-      <td class="why"><span>${esc(it.why)}</span>${nw}</td>
+      <td class="r"><span class="sv"><b class="mono">${fp(it.buy)}</b> <span class="flat">${pc(it.buy, p) || ""}</span><small class="flat">gerçekleşme %${it.fl}</small></span></td>
+      <td class="r"><span class="sv"><b class="mono">${fp(it.tg)}</b> <span class="up">${pc(it.tg, it.buy)}</span><small class="flat">alıştan; R/K ${F1.format(it.rr)}</small></span></td>
+      <td class="r"><span class="sv"><b class="mono">${fp(it.st)}</b> <span class="down">${pc(it.st, it.buy)}</span></span></td>
+      <td class="r"><span class="sv"><span class="supconf">%${it.g}</span><small class="flat">birleşik %${it.j}</small></span></td>
+      <td class="why"><span><b>${esc(it.bl)}</b> · ${esc(it.why)}</span>${nw}<span class="flat supwhen">hesap ${calcAt}</span></td>
     </tr>`;
   }).join("");
   if (more) { more.hidden = items.length <= 10; more.textContent = SUP_ALL ? "Daha az göster" : `Tümünü göster (${items.length})`; }
   if (how) {
-    const bs = bt.shown;
-    how.innerHTML = `<b>Yöntem:</b> Son 3–5 günde düşmüş ve 20 günlük dibe yakın hisselerde; 5 günlük getiri, RSI, destek/dip mesafesi, zirveden geri çekilme, 50 ve 20 günlük ortalama, hacim, volatilite ve trend birleştirilip model kurulur; model geçmişte (ileri yürüyüşlü test) aynı kurulumun 5 işlem günü içinde <b>+%3</b> hedefe (gün içi tepe) değip değmediğine göre kalibre edilir. <b>Güven</b>, bu kalibre orandır ve geçmişte gerçekleşen oranı aşamaz.`
-      + (bs ? ` Geçmiş testte (${bt.from?.split("-").reverse().join(".")} – ${bt.to?.split("-").reverse().join(".")}) Güven ≥ %50 seçilen ${bs.n.toLocaleString("tr-TR")} kurulumun <b>%${(bs.hit * 100).toFixed(1).replace(".", ",")}</b>’i hedefe ulaştı (aynı koşuldaki tüm düşüş kurulumlarında oran %${((bt.base && bt.base["0.03"] || 0) * 100).toFixed(1).replace(".", ",")}; yani fark küçüktür). ` : " ")
-      + `Haberler olasılığı artırmaz: olumsuz haber tonu olan hisseler elenir, en ilgili başlık gösterilir (geçmiş haber verisi kalibrasyona yetmez). Son mum: ${asof}; liste her güncellemede yeniden hesaplanır. Fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.`;
+    const f = bt.fill, c = bt.cond, j = bt.joint, r = bt.ret || {}, n = x => x.toLocaleString("tr-TR");
+    how.innerHTML = `<b>Yöntem:</b> Son günlerde düşmüş, dibe yakın hisselerde limit (destek üstü), dünün tepesini aşınca kırılım alışı ve ATR bazlı alış seviyeleri denenir; her biri için <b>(1)</b> sonraki 3 işlem gününde emrin gerçekleşme ihtimali ve <b>(2)</b> gerçekleşirse 5 işlem günü içinde <b>+%3</b> hedefe (gün içi tepe) değme ihtimali, geçmiş veriyle (ileri yürüyüşlü test) ayrı ayrı kalibre edilir. İkisi de ≥ %50 olanlardan birleşik ihtimali en yüksek plan seçilir; stop, alışın %4–7 altındadır (ATR’ye göre). <b>Güven</b> = (2); <b>birleşik</b> = (1) × (2).`
+      + (f ? ` <b>Geçmiş test</b> (${dmy(bt.from)} – ${dmy(bt.to)}, ${n(f.n)} seçim): alış gerçekleşme gerçekleşen <b>%${pct1(f.rate)}</b> (tahmin %${pct1(f.meanP)}); gerçekleşenlerde hedefe ulaşma <b>%${pct1(c.rate)}</b> (örneklem ${n(c.n)}; tüm düşüş kurulumlarında taban %${pct1(bt.baseCond)} – fark küçüktür); birleşik <b>%${pct1(j.rate)}</b>.` : "")
+      + (r.mean != null ? ` <b>Dikkat:</b> aynı kuralla (stop dahil, hedef/stop yoksa 5. gün kapanışı) geçmişte işlem başına ortalama getiri <b>%${pct1(r.mean).replace("-", "−")}</b> ve işlemlerin %${pct1(r.stopFirst)}’inde stop hedeften önce (veya aynı gün) değdi; yani isabet oranı yüksek olsa da kayıplar kazançlardan büyük olabilir (R/K &lt; 1). Bu liste bir kazanç garantisi değil, olasılık hesabıdır.` : "")
+      + ` Haberler olasılığı artırmaz: olumsuz haber tonu olan hisseler elenir. Gerçekleşme varsayımı: limit emir fiyatına değince dolar (sıra beklemesi dikkate alınmaz). Fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.`;
   }
 }
 document.addEventListener("click", e => { if (e.target.id === "supMore") { SUP_ALL = !SUP_ALL; renderSupports(); } });

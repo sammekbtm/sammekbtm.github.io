@@ -13,95 +13,100 @@ const hmNow = new Date(nowS * 1000).toLocaleTimeString("en-GB", {...tz, hour: "2
 const cutoff = hmNow >= "18:20" ? new Date((nowS + 86400) * 1000).toLocaleDateString("en-CA", tz) : today;
 const f1 = (x, d = 1) => Number(x).toLocaleString("tr-TR", {minimumFractionDigits: d, maximumFractionDigits: d});
 
-function trainAll(P) {
-  const rows = R.buildSamples(P), dates = P.dates, di = {}; dates.forEach((d, k) => di[d] = k); rows.forEach(r => r.di = di[r.date]);
+// Alış emrinin dolması (FILL) ve dolduktan sonra hedefe stop'tan önce ulaşma (COND) için iki ayrı model; ikisi de çapraz doğrulamayla kalibre.
+const MIN_FILL = 0.50, FILL_EDGES = [0.5, 0.6, 0.7, 0.8, 0.9, 1.01], COND_EDGES = [0.5, 0.52, 0.54, 0.56, 0.58, 1.01], EMB = 10;
+const capOf = (arr, edges, key, ykey) => edges.slice(0, -1).map((lo, k) => { const g = arr.filter(o => o[key] >= lo && o[key] < edges[k + 1]); return g.length ? g.reduce((s, o) => s + o[ykey], 0) / g.length : 0; });
+const capApply = (v, edges, caps) => { const k = edges.findIndex((lo, j) => v >= lo && v < edges[j + 1]); return k < 0 ? v : Math.min(v, caps[k]); };
+function trainEntry(P) {
+  const rows = R.buildEntrySamples(P), dates = P.dates, di = {}; dates.forEach((d, k) => di[d] = k); rows.forEach(r => r.di = di[r.date]);
   const sd = [...new Set(rows.map(r => r.di))].sort((a, b) => a - b);
   const trainEnd = sd[Math.floor(sd.length * 0.40)], rest = sd.filter(d => d > trainEnd), nF = 4, per = Math.ceil(rest.length / nF);
   const blocks = []; for (let f = 0; f < nF; f++) blocks.push([rest[f * per], rest[Math.min(rest.length - 1, (f + 1) * per - 1)]]);
-  const fit = (sub, T) => { const sc = R.fitScaler(sub.map(r => r.x)); return {sc, mod: R.fitLogit(sub.map(r => R.zs(r.x, sc)), sub.map(r => r.up >= T ? 1 : 0), 50)}; };
-  const hitDay = (r, T) => { for (let k = 0; k < R.HORIZON; k++) if (r.cm[k] >= T) return k + 1; return 0; };
-  const oos = {}, models = {};
-  for (const T of R.TARGETS) {
-    oos[T] = [];
-    blocks.forEach(([a, b], bi) => {
-      const m = fit(rows.filter(r => r.di < a - R.EMBARGO), T);
-      for (const r of rows) if (r.di >= a && r.di <= b) oos[T].push({bi, di: r.di, code: r.code, p: R.predictRaw(m.mod, R.zs(r.x, m.sc)), y: r.up >= T ? 1 : 0, hd: hitDay(r, T)});
-    });
-    const m = fit(rows, T); // üretim modeli: tüm veriyle
-    models[T] = {sc: m.sc, mod: m.mod, cal: R.platt(oos[T].map(o => ({p: o.p, y: o.y})))};
-  }
-  // çapraz doğrulama: her blok için kalibrasyon başka blokların dışarıdan tahminleriyle kurulur (blok kendi kalibrasyonuna girmez)
-  const cal = {};
-  for (const T of R.TARGETS) { cal[T] = {};
-    for (let bi = 0; bi < blocks.length; bi++) { cal[T][bi] = R.platt(oos[T].filter(o => o.bi !== bi).map(o => ({p: o.p, y: o.y}))); }
-    for (const o of oos[T]) o.cp = R.applyPlatt(cal[T][o.bi], o.p); }
-  // gerçek kural simülasyonu: (hisse, gün) için en büyük hedef T, kalibre p ≥ %50
-  const byKey = {}; for (const T of R.TARGETS) for (const o of oos[T]) (byKey[o.code + "|" + o.di] ||= {})[T] = o;
-  const picks = [];
-  for (const k in byKey) { const g = byKey[k]; for (const T of R.TARGETS.slice().reverse()) if (g[T] && g[T].cp >= MIN_G) { picks.push({T, ...g[T]}); break; } }
-  const nAll = Object.keys(byKey).length;
-  const base = {}; for (const T of R.TARGETS) base[T] = +(oos[T].reduce((s, o) => s + o.y, 0) / oos[T].length).toFixed(3);
-  const sum = (arr) => { const n = arr.length, k = arr.reduce((s, o) => s + o.y, 0), w = R.wilson(k, n); return {n, hit: n ? +(k / n).toFixed(3) : null, ci: [+w[0].toFixed(3), +w[1].toFixed(3)], meanG: n ? +(arr.reduce((s, o) => s + o.cp, 0) / n).toFixed(3) : null, days: new Set(arr.map(o => o.di)).size}; };
+  const fit = (sub, yf) => { const sc = R.fitScaler(sub.map(r => r.x)); return {sc, mod: R.fitLogit(sub.map(r => R.zs(r.x, sc)), sub.map(yf), 50, 250)}; };
+  const pr = (m, r) => R.predictRaw(m.mod, R.zs(r.x, m.sc));
+  const oos = [];
+  blocks.forEach(([a, b], bi) => {
+    const tr = rows.filter(r => r.di < a - EMB), mf = fit(tr, r => r.fill), mc = fit(tr.filter(r => r.fill), r => r.win);
+    for (const r of rows) if (r.di >= a && r.di <= b) oos.push({bi, di: r.di, sk: r.sk, type: r.type, a: r.a, pf: pr(mf, r), pc: pr(mc, r), fill: r.fill, win: r.win, ret: r.ret, sf: r.sf, hd: r.hd, fd: r.fd});
+  });
+  const mf = fit(rows, r => r.fill), mc = fit(rows.filter(r => r.fill), r => r.win);
+  const calF = R.platt(oos.map(o => ({p: o.pf, y: o.fill}))), calC = R.platt(oos.filter(o => o.fill).map(o => ({p: o.pc, y: o.win})));
+  // çapraz doğrulama: her blok, diğer blokların dışarıdan tahminleriyle kalibre edilir
+  const cf = {}, cc = {}; for (let bi = 0; bi < nF; bi++) { cf[bi] = R.platt(oos.filter(o => o.bi !== bi).map(o => ({p: o.pf, y: o.fill}))); cc[bi] = R.platt(oos.filter(o => o.bi !== bi && o.fill).map(o => ({p: o.pc, y: o.win}))); }
+  for (const o of oos) { o.cf = R.applyPlatt(cf[o.bi], o.pf); o.cc = R.applyPlatt(cc[o.bi], o.pc); }
+  const capF = capOf(oos, FILL_EDGES, "cf", "fill"), capC = capOf(oos.filter(o => o.fill), COND_EDGES, "cc", "win");
+  for (const o of oos) { o.gf = capApply(o.cf, FILL_EDGES, capF); o.gc = capApply(o.cc, COND_EDGES, capC); o.j = o.gf * o.gc; }
+  // gerçek seçim kuralı: dolum ≥ %50 ve koşullu Güven ≥ %50 olan adaylardan birleşik olasılığı en yüksek olan
+  const by = {}; for (const o of oos) (by[o.sk] ||= []).push(o);
+  const picks = []; let nSk = 0;
+  for (const k in by) { nSk++; const el = by[k].filter(o => o.gf >= MIN_FILL && o.gc >= 0.5); if (!el.length) continue; el.sort((x, y) => y.j - x.j || y.a - x.a); picks.push(el[0]); }
+  const wil = (k, n) => { const w = R.wilson(k, n); return [+w[0].toFixed(3), +w[1].toFixed(3)]; };
+  const fl = picks.filter(o => o.fill), win = fl.filter(o => o.win);
+  const hit = (arr, y) => arr.length ? +(arr.reduce((s, o) => s + o[y], 0) / arr.length).toFixed(3) : null;
+  const mean = (arr, y) => arr.length ? +(arr.reduce((s, o) => s + o[y], 0) / arr.length).toFixed(3) : null;
   const bt = {
-    from: dates[blocks[0][0]], to: dates[blocks[blocks.length - 1][1]], setups: nAll, trainRows: rows.length, base,
-    picks: sum(picks), byT: {}, buckets: []
+    from: dates[blocks[0][0]], to: dates[blocks[blocks.length - 1][1]], setupDays: sd.length, candidates: oos.length, stockDays: nSk, picks: picks.length, pickDays: new Set(picks.map(o => o.di)).size,
+    fill: {rate: hit(picks, "fill"), ci: wil(fl.length, picks.length), meanP: mean(picks, "gf"), n: picks.length},
+    cond: {rate: hit(fl, "win"), ci: wil(win.length, fl.length), meanP: mean(fl, "gc"), n: fl.length},
+    joint: {rate: +(win.length / picks.length).toFixed(3), ci: wil(win.length, picks.length), meanP: mean(picks, "j"), n: picks.length},
+    fillBuckets: FILL_EDGES.slice(0, -1).map((lo, k) => { const g = oos.filter(o => o.gf >= lo && o.gf < FILL_EDGES[k + 1]); return {lo, hi: Math.min(1, FILL_EDGES[k + 1]), n: g.length, rate: hit(g, "fill"), meanP: mean(g, "gf")}; }),
+    condBuckets: COND_EDGES.slice(0, -1).map((lo, k) => { const g = oos.filter(o => o.fill && o.gc >= lo && o.gc < COND_EDGES[k + 1]); return {lo, hi: Math.min(1, COND_EDGES[k + 1]), n: g.length, rate: hit(g, "win"), meanP: mean(g, "gc")}; }),
+    ret: {mean: mean(fl, "ret"), n: fl.length, stopFirst: mean(fl, "sf")},
+    byType: [0, 1, 2].map(t => { const g = picks.filter(o => o.type === t), f = g.filter(o => o.fill); return {type: t, n: g.length, nFill: f.length, fill: hit(g, "fill"), cond: hit(f, "win"), ret: mean(f, "ret"), sf: mean(f, "sf")}; }),
+    baseFill: hit(oos, "fill"), baseCond: hit(oos.filter(o => o.fill), "win"), capF, capC
   };
-  for (const T of R.TARGETS) bt.byT[T] = sum(picks.filter(o => o.T === T));
-  for (const [lo, hi] of [[0.5, 0.55], [0.55, 0.6], [0.6, 1.01]]) bt.buckets.push({lo, hi: Math.min(hi, 1), ...sum(picks.filter(o => o.cp >= lo && o.cp < hi))});
-  // Gösterilen Güven = min(kalibre olasılık, kendi kovasında gerçekleşen çapraz doğrulama isabet oranı): geçmişte tutmayan bir oran asla gösterilmez
-  const edges = [0.5, 0.55, 0.6, 1.01]; bt.edges = edges; bt.cap = edges.slice(0, -1).map((lo, k) => { const g = picks.filter(o => o.cp >= lo && o.cp < edges[k + 1]); return g.length ? g.reduce((s, o) => s + o.y, 0) / g.length : 0; });
-  for (const o of picks) { const k = edges.findIndex((lo, j) => o.cp >= lo && o.cp < edges[j + 1]); o.g = Math.min(o.cp, bt.cap[k]); }
-  bt.shown = sum(picks.map(o => ({...o, cp: o.g})).filter(o => o.cp >= MIN_G));
-  // tahmini süre: isabet eden seçimlerde hedefe ilk değme gününün medyanı
-  const eta = {}; for (const T of R.TARGETS) { const d = picks.filter(o => o.T === T && o.y && o.hd).map(o => o.hd).sort((a, b) => a - b); eta[T] = d.length ? [d[d.length >> 1], d[Math.min(d.length - 1, Math.floor(d.length * 0.75))]] : null; }
-  return {models, bt, eta};
+  const med = (a, q) => a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : null;
+  const eta = {hit: [med(win.map(o => o.hd), 0.5), med(win.map(o => o.hd), 0.75)], fill: [med(fl.map(o => o.fd), 0.5), med(fl.map(o => o.fd), 0.75)]};
+  return {models: {fill: {sc: mf.sc, mod: mf.mod, cal: calF}, cond: {sc: mc.sc, mod: mc.mod, cal: calC}}, bt, eta};
 }
 
+const TYPE_TXT = {0: "Limit alış", 1: "Destek üstü limit alış", 2: "Kırılım alışı (dünün tepesi aşılırsa)"};
 function main() {
   fs.mkdirSync(LD, {recursive: true});
   const codes = fs.readdirSync(HD).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
   const raw = {}; for (const c of codes) { const H = rd(path.join(HD, c + ".json")); if (H && H.c && H.c.length) raw[c] = E.completed(H, cutoff); }
   const P = R.prep(raw), lastDate = P.dates[P.dates.length - 1];
-  const key = lastDate + "|" + Object.keys(P.all).length;
+  const key = "v3|" + lastDate + "|" + Object.keys(P.all).length;
   let M = rd(MODEL);
-  if (!M || M.key !== key) { const t0 = Date.now(); M = {key, ...trainAll(P), at: Math.round(nowS)}; fs.writeFileSync(MODEL, JSON.stringify(M)); console.log(`rebound: model yeniden eğitildi (${((Date.now() - t0) / 1000).toFixed(1)} sn)`); }
+  if (!M || M.key !== key) { const t0 = Date.now(); M = {key, ...trainEntry(P), at: Math.round(nowS)}; fs.writeFileSync(MODEL, JSON.stringify(M)); console.log(`rebound: model + kalibrasyon yeniden hesaplandı (${((Date.now() - t0) / 1000).toFixed(1)} sn)`); }
   else console.log("rebound: model önbellekten (" + key + ")");
-
-  const Q = (rd(path.join(ROOT, "data/quotes.json")) || {}).q || {};
-  const cands = []; let nSetup = 0;
+  const bt = M.bt, Q = (rd(path.join(ROOT, "data/quotes.json")) || {}).q || {};
+  const gF = r => capApply(R.applyPlatt(M.models.fill.cal, r), FILL_EDGES, bt.capF), gC = r => capApply(R.applyPlatt(M.models.cond.cal, r), COND_EDGES, bt.capC);
+  const cands = []; let nSetup = 0, nEl = 0;
   for (const c in P.all) {
-    const S = P.all[c], i = S.n - 1; if (S.d[i] < P.dates[P.dates.length - 3]) continue; // bayat/halt olmuş hisse
-    const f = R.features(S, i, S.m); if (!f || !R.isSetup(f)) continue; nSetup++;
-    let pick = null;
-    for (const T of R.TARGETS.slice().reverse()) { const m = M.models[T], raw = R.predictRaw(m.mod, R.zs(f.x, m.sc)), g = R.applyPlatt(m.cal, raw);
-      const k = M.bt.edges.findIndex((lo, j) => g >= lo && g < M.bt.edges[j + 1]); if (k < 0) continue;
-      const gs = Math.min(g, M.bt.cap[k]); if (gs >= MIN_G && Math.round(gs * 100) >= 50) { pick = {T, g: gs, raw}; break; } }
-    if (!pick) continue;
-    cands.push({c, S, i, f, ...pick});
+    const S = P.all[c], i = S.n - 1; if (S.d[i] < P.dates[P.dates.length - 3]) continue;
+    const f = R.features(S, i); if (!f || !R.isSetup(f)) continue; nSetup++;
+    const E0 = R.entries(S, i); let best = null;
+    for (const e of E0.list) {
+      const x = R.entryX(f.x, e), fr = R.predictRaw(M.models.fill.mod, R.zs(x, M.models.fill.sc)), cr = R.predictRaw(M.models.cond.mod, R.zs(x, M.models.cond.sc));
+      const gf = gF(fr), gc = gC(cr); if (!(gf >= MIN_FILL && gc >= MIN_G && Math.round(gc * 100) >= 50 && Math.round(gf * 100) >= 50)) continue;
+      const o = {e, gf, gc, j: gf * gc, craw: cr}; if (!best || o.j > best.j || (o.j === best.j && e.a > best.e.a)) best = o;
+    }
+    if (best) { nEl++; cands.push({c, S, i, f, A: E0.A, ref: E0.ref, ...best}); }
   }
   const L = c => rd(path.join(LD, c + ".json"));
-  const items = []; let vetoed = 0, bounced = 0;
+  const items = []; let vetoed = 0, moved = 0;
   for (const x of cands) {
-    const {c, S, i, f, T} = x, ref = S.c[i], q = Q[c] || {}, p = q.p != null ? q.p : ref;
-    const tg = E.rt(ref * (1 + T), "up");
-    if (p >= tg || p > ref * (1 + 0.4 * T)) { bounced++; continue; } // zaten toparlanmış / hedefe ulaşmış: öneri anlamsız
+    const {c, S, i, f, e, A, ref} = x, q = Q[c] || {}, p = q.p != null ? q.p : ref;
+    // fiyat bu plandan kopmuşsa (hedefe yaklaşmış, stopa inmiş ya da alış seviyesinden 0,5 ATR'den fazla yukarı kaçmış) öneri anlamsız
+    if (p >= e.tg || p <= e.stop || p > Math.max(ref, e.buy) + 0.5 * A) { moved++; continue; }
     const news = (rd(path.join(ND, c + ".json")) || {}).n || [], nn = E.newsScore(news, nowS);
     if (nn.s <= NEWS_VETO) { vetoed++; continue; }
-    const [r1, r3, r5, r20, rsi, dLow20, dLow50, dd20, gap20, gap50, ma2050, volR, atr] = f.x;
-    const sg = v => (v > 0 ? "%+" : "%") .concat(f1(v)).replace("-", "−");
-    const w = [(r1 <= -1.5 ? `son gün ${sg(r1)}, ` : "") + (r3 <= -1.5 ? `3 günde ${sg(r3)}, ` : "") + `5 günde ${sg(r5)}`, `RSI ${Math.round(rsi)}${rsi <= 35 ? " (aşırı satım)" : ""}`, `20 günlük dibe %${f1(dLow20)} uzak`, `zirveden %${f1(dd20)} geri`];
+    const [r1, r3, r5, , rsi, dLow20, , dd20, , gap50, , volR] = f.x;
+    const sg = v => (v > 0 ? "%+" : "%").concat(f1(v)).replace("-", "−");
+    const w = [(r1 <= -1.5 ? `son gün ${sg(r1)}, ` : "") + (r3 <= -1.5 ? `3 günde ${sg(r3)}, ` : "") + `5 günde ${sg(r5)}`, `RSI ${Math.round(rsi)}${rsi <= 35 ? " (aşırı satım)" : ""}`, `20 günlük dibe %${f1(dLow20)} uzak`];
     if (volR >= 1.3) w.push(`hacim ${f1(volR)}× ortalama`);
-    w.push(gap50 < 0 ? `50 günlük ortalamanın %${f1(-gap50)} altında` : `50 günlük ortalamanın üstünde (trend korunuyor)`);
-    const lv = L(c); if (lv && lv.db && Math.abs(p - lv.db.p) / p <= 0.04) w.push(`güçlü destek ${f1(lv.db.p, 2)}`);
-    const it = {c, p: +p.toFixed(2), ref: +ref.toFixed(2), T, tg, g: Math.round(x.g * 100), d: M.eta[T] || null, why: w.join(" · "), rsi: Math.round(rsi), r5: +r5.toFixed(1), raw: +x.raw.toFixed(3)};
+    w.push(gap50 < 0 ? `50 günlük ort. altında` : `50 günlük ort. üstünde`);
+    const lv = L(c); if (lv && lv.db && Math.abs(e.buy - lv.db.p) / e.buy <= 0.03) w.push(`güçlü destek ${f1(lv.db.p, 2)} yakın`);
+    const it = {c, p: +p.toFixed(2), ref: +ref.toFixed(2), bt: e.type, bl: TYPE_TXT[e.type], buy: e.buy, fl: Math.round(x.gf * 100), tg: e.tg, st: e.stop, g: Math.round(x.gc * 100), j: Math.round(x.j * 100),
+      rr: +((e.tg - e.buy) / (e.buy - e.stop)).toFixed(2), why: w.join(" · "), rsi: Math.round(rsi), raw: +x.craw.toFixed(3)};
     if (nn.n && nn.top.length) { const t = nn.top[0], src = news.find(z => z.t === t[0]); it.nw = {t: t[0], tone: t[1], u: src && src.u || null, s: nn.s}; }
     items.push(it);
   }
-  items.sort((a, b) => b.g - a.g || b.raw - a.raw);
+  items.sort((a, b) => b.g - a.g || b.j - a.j || b.raw - a.raw);
   const out = items.slice(0, MAX_ROWS);
-  const bt = M.bt;
-  fs.writeFileSync(OUT, JSON.stringify({v: 2, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, bounced, shown: out.length, items: out,
-    bt: {shown: bt.shown, cap: bt.cap, from: bt.from, to: bt.to, setups: bt.setups, base: bt.base, picks: bt.picks, byT: bt.byT, buckets: bt.buckets, eta: M.eta, trainedAt: M.at}}));
-  console.log(`güçlü destek v2: son mum ${lastDate} · ${nSetup} düşüşte kurulum · model ≥%50: ${cands.length} · haber olumsuz elenen ${vetoed} · zaten toparlanan ${bounced} · listelenen ${out.length}/${items.length}`);
+  fs.writeFileSync(OUT, JSON.stringify({v: 3, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: out.length, items: out,
+    bt: {...bt, eta: M.eta, trainedAt: M.at}}));
+  console.log(`güçlü destek v3: son mum ${lastDate} · ${nSetup} düşüşte kurulum · alış+Güven kuralını geçen ${cands.length} · haber elenen ${vetoed} · plandan kopan ${moved} · listelenen ${out.length}/${items.length}`);
 }
 try { main(); } catch (e) { console.error("rebound hata (eski dosya korunur):", e && e.stack || e); }
