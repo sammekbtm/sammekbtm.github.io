@@ -38,8 +38,12 @@ function trainEntry(P) {
   for (const o of oos) { o.gf = capApply(o.cf, FILL_EDGES, capF); o.gc = capApply(o.cc, COND_EDGES, capC); o.j = o.gf * o.gc; }
   // gerçek seçim kuralı: dolum ≥ %50 ve koşullu Güven ≥ %50 olan adaylardan birleşik olasılığı en yüksek olan
   const by = {}; for (const o of oos) (by[o.sk] ||= []).push(o);
-  const picks = []; let nSk = 0;
-  for (const k in by) { nSk++; const el = by[k].filter(o => o.gf >= MIN_FILL && o.gc >= 0.5); if (!el.length) continue; el.sort((x, y) => y.j - x.j || y.a - x.a); picks.push(el[0]); }
+  const selectPicks = () => { const out = []; let n = 0; for (const k in by) { n++; const el = by[k].filter(o => o.gf >= MIN_FILL && o.gc >= 0.5); if (!el.length) continue; el.sort((x, y) => y.j - x.j || y.a - x.a); out.push(el[0]); } return {out, n}; };
+  let sel = selectPicks();
+  // seçilenlerde (seçim yanlılığı dahil) kova bazında gerçekleşen isabetle ikinci tavan: model seçilenlerde şişiyorsa Güven aşağı çekilir, %50 altına inenler listeden düşer
+  const capC2 = capOf(sel.out.filter(o => o.fill), COND_EDGES, "gc", "win");
+  for (const o of oos) { o.gc = capApply(o.gc, COND_EDGES, capC2); o.j = o.gf * o.gc; }
+  sel = selectPicks(); const picks = sel.out, nSk = sel.n;
   const wil = (k, n) => { const w = R.wilson(k, n); return [+w[0].toFixed(3), +w[1].toFixed(3)]; };
   const fl = picks.filter(o => o.fill), win = fl.filter(o => o.win);
   const hit = (arr, y) => arr.length ? +(arr.reduce((s, o) => s + o[y], 0) / arr.length).toFixed(3) : null;
@@ -53,7 +57,7 @@ function trainEntry(P) {
     condBuckets: COND_EDGES.slice(0, -1).map((lo, k) => { const g = oos.filter(o => o.fill && o.gc >= lo && o.gc < COND_EDGES[k + 1]); return {lo, hi: Math.min(1, COND_EDGES[k + 1]), n: g.length, rate: hit(g, "win"), meanP: mean(g, "gc")}; }),
     ret: {mean: mean(fl, "ret"), n: fl.length, stopFirst: mean(fl, "sf")},
     byType: [0, 1, 2].map(t => { const g = picks.filter(o => o.type === t), f = g.filter(o => o.fill); return {type: t, n: g.length, nFill: f.length, fill: hit(g, "fill"), cond: hit(f, "win"), ret: mean(f, "ret"), sf: mean(f, "sf")}; }),
-    baseFill: hit(oos, "fill"), baseCond: hit(oos.filter(o => o.fill), "win"), capF, capC
+    baseFill: hit(oos, "fill"), baseCond: hit(oos.filter(o => o.fill), "win"), capF, capC, capC2
   };
   const med = (a, q) => a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : null;
   const eta = {hit: [med(win.map(o => o.hd), 0.5), med(win.map(o => o.hd), 0.75)], fill: [med(fl.map(o => o.fd), 0.5), med(fl.map(o => o.fd), 0.75)]};
@@ -66,12 +70,12 @@ function main() {
   const codes = fs.readdirSync(HD).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
   const raw = {}; for (const c of codes) { const H = rd(path.join(HD, c + ".json")); if (H && H.c && H.c.length) raw[c] = E.completed(H, cutoff); }
   const P = R.prep(raw), lastDate = P.dates[P.dates.length - 1];
-  const key = "v3|" + lastDate + "|" + Object.keys(P.all).length;
+  const key = "v3b|" + lastDate + "|" + Object.keys(P.all).length;
   let M = rd(MODEL);
   if (!M || M.key !== key) { const t0 = Date.now(); M = {key, ...trainEntry(P), at: Math.round(nowS)}; fs.writeFileSync(MODEL, JSON.stringify(M)); console.log(`rebound: model + kalibrasyon yeniden hesaplandı (${((Date.now() - t0) / 1000).toFixed(1)} sn)`); }
   else console.log("rebound: model önbellekten (" + key + ")");
   const bt = M.bt, Q = (rd(path.join(ROOT, "data/quotes.json")) || {}).q || {};
-  const gF = r => capApply(R.applyPlatt(M.models.fill.cal, r), FILL_EDGES, bt.capF), gC = r => capApply(R.applyPlatt(M.models.cond.cal, r), COND_EDGES, bt.capC);
+  const gF = r => capApply(R.applyPlatt(M.models.fill.cal, r), FILL_EDGES, bt.capF), gC = r => capApply(capApply(R.applyPlatt(M.models.cond.cal, r), COND_EDGES, bt.capC), COND_EDGES, bt.capC2);
   const cands = []; let nSetup = 0, nEl = 0;
   for (const c in P.all) {
     const S = P.all[c], i = S.n - 1; if (S.d[i] < P.dates[P.dates.length - 3]) continue;
