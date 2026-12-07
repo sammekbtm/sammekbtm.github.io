@@ -132,7 +132,7 @@ function renderSupports() {
   const pc = (x, b) => { if (x == null || !b) return ""; const v = (x / b - 1) * 100; return sgn(v) + "%" + F1.format(Math.abs(v)); };
   tb.innerHTML = (items.length ? "" : `<tr><td colspan="7" class="empty">Bugün kuralları sağlayan hisse yok.</td></tr>`) + shown.map(it => {
     const q = Q[it.c] || {}, p = q.p ?? it.p;
-    const state = it.fillD ? `<b class="up">Alındı (${dm(it.fillD)})</b> · satış fiyatı bekleniyor` : `<b>Alış bekleniyor</b> · ${tsd(it.opened)} tarihinden beri`;
+    const state = it.fillD ? `<b class="up">Alındı (${dm(it.fillD)})</b> · satış fiyatı bekleniyor` : (p != null && (it.kind === "stop" ? p >= it.buy : p <= it.buy)) ? `<b class="up">Fiyat şu an alış seviyesinde</b> · ${tsd(it.opened)} tarihli öneri` : `<b>Alış bekleniyor</b> · ${tsd(it.opened)} tarihinden beri`;
     return `<tr data-c="${esc(it.c)}" tabindex="0">
       <td class="code">${esc(it.c)}</td>
       <td class="r" data-f="p">${fp(p)}${q.cp != null ? ` <span class="pill ${cls(q.cp)}">${fpct(q.cp)}</span>` : ""}</td>
