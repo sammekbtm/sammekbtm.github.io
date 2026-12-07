@@ -1,0 +1,83 @@
+{
+ "rules": "breakout-v1-2026-12-07",
+ "start": "2026-12-07",
+ "frozen": "2026-12-07",
+ "desc": "50 günlük ort. üstü + piyasa (hisselerin 20g medyan getirisi) > 0 + düşüş kurulumu; alış: sinyal günü tepesi + 1 adım (3 iş günü içinde), zarar kes yok, 10 iş günü, maliyet %0,2, hedef gün içi tepeyle (dolum günü sayılmaz)",
+ "configs": [
+  {
+   "id": "A2",
+   "txt": "hedef alış + 2 ATR"
+  },
+  {
+   "id": "A1.5",
+   "txt": "hedef alış + 1,5 ATR"
+  },
+  {
+   "id": "P8",
+   "txt": "hedef alış + %8"
+  },
+  {
+   "id": "P10",
+   "txt": "hedef alış + %10"
+  }
+ ],
+ "signals": {},
+ "runs": [
+  {
+   "at": "2026-12-07 15:20 (TR)",
+   "lastBar": "2026-12-04",
+   "added": 0,
+   "market20": -0.1011,
+   "stocks": 621
+  }
+ ],
+ "summary": {
+  "signals": 0,
+  "filled": 0,
+  "unfilled": 0,
+  "cfg": {
+   "A2": {
+    "raw": {
+     "n": 0
+    },
+    "excess": {
+     "n": 0
+    },
+    "hit": null,
+    "open": 0
+   },
+   "A1.5": {
+    "raw": {
+     "n": 0
+    },
+    "excess": {
+     "n": 0
+    },
+    "hit": null,
+    "open": 0
+   },
+   "P8": {
+    "raw": {
+     "n": 0
+    },
+    "excess": {
+     "n": 0
+    },
+    "hit": null,
+    "open": 0
+   },
+   "P10": {
+    "raw": {
+     "n": 0
+    },
+    "excess": {
+     "n": 0
+    },
+    "hit": null,
+    "open": 0
+   }
+  }
+ },
+ "lastBar": "2026-12-04",
+ "updated": "2026-12-07 15:20 (TR)"
+}
