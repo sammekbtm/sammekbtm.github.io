@@ -1,0 +1,36 @@
+name: golge-takip
+# Sitede görünmeyen kağıt takip. Kayıtlar ayrı "shadow-log" dalına yazılır (Actions önbelleğine bağlı değildir).
+on:
+  schedule:
+    - cron: "40 15 * * 1-5"   # TR 18:40, seans kapanışından sonra
+    - cron: "40 17 * * 1-5"   # TR 20:40, yedek
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: shadow-log
+  cancel-in-progress: false
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: shadow-log, path: shadowlog }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install requests
+      - name: Günlük mumlar
+        run: python scripts/shadow_fetch.py /tmp/shadow_h
+      - name: Gölge takip
+        run: node scripts/shadow.js /tmp/shadow_h shadowlog/shadow
+      - name: Kaydı shadow-log dalına yaz
+        working-directory: shadowlog
+        run: |
+          git config user.name "sammekbtm-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A shadow
+          git diff --cached --quiet && echo "değişiklik yok" && exit 0
+          git commit -m "gölge takip: $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin HEAD:shadow-log
