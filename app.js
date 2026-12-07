@@ -118,37 +118,39 @@ let SUP_ALL = false;
 function renderSupports() {
   const el = $("#b-sup"); if (!el) return;
   const tb = el.querySelector("tbody"); if (!tb) return;
-  const more = $("#supMore"), how = $("#supHow"), stamp = $("#supStamp");
-  const items = SUP && SUP.v === 3 && SUP.items ? SUP.items : null;
+  const more = $("#supMore"), how = $("#supHow"), stamp = $("#supStamp"), warn = $("#supWarn"), done = $("#supDone");
+  const items = SUP && SUP.v === 4 && SUP.items ? SUP.items : null;
   if (!items) { tb.innerHTML = `<tr><td colspan="7" class="loading">Öneriler yükleniyor…</td></tr>`; if (more) more.hidden = true; return; }
-  const bt = SUP.bt || {}, pct1 = x => (x * 100).toFixed(1).replace(".", ","), dmy = d => d ? d.split("-").reverse().join(".") : "";
-  const shown = SUP_ALL ? items : items.slice(0, 10);
+  const bt = SUP.bt || {}, G = SUP.grid, P1 = x => F1.format(Math.abs(x)), sgn = x => x > 0 ? "+" : x < 0 ? "−" : "";
+  const dm = s => s ? s.slice(8, 10) + "." + s.slice(5, 7) : "", tsd = u => new Date(u * 1000).toLocaleDateString("tr-TR", {timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit"});
   const calcAt = SUP.u ? new Date(SUP.u * 1000).toLocaleString("tr-TR", {timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
-  if (stamp) stamp.innerHTML = `Hesaplandı: <b class="mono">${calcAt}</b> · dayanak mum: <b class="mono">${dmy(SUP.asof)}</b> kapanışı · her güncellemede yeniden hesaplanır`;
-  const note = items.length === 0
-    ? `<tr><td colspan="7" class="empty">Bugün kriteri geçen hisse yok: ${SUP.nSetup ?? 0} hisse düşüşte, ancak hiçbirinde alış gerçekleşme ve Güven (≥ %50) birlikte sağlanmıyor${SUP.vetoed ? " (haber tonu olumsuz olanlar elendi)" : ""}.</td></tr>` : "";
-  const pc = (x, b) => { if (x == null || !b) return ""; const v = (x / b - 1) * 100; return (v > 0 ? "+" : v < 0 ? "−" : "") + "%" + F1.format(Math.abs(v)); };
-  tb.innerHTML = (items.length && items.length < 5 ? `<tr class="supnote"><td colspan="7">Bugün kriteri geçen hisse az: yalnızca ${items.length} hisse koşulları sağlıyor.</td></tr>` : "") + note + shown.map(it => {
+  if (stamp) stamp.innerHTML = `Son hesap: <b class="mono">${calcAt}</b> · her güncellemede kontrol edilir; satış fiyatına gelen, zarar kese inen ya da süresi dolan hisse listeden çıkar, yerine yenisi girer.`;
+  const erAll = bt.erAll != null ? (bt.erAll - (SUP.cost || 0)) * 100 : null;
+  if (warn) { warn.hidden = !(erAll != null && erAll <= 0);
+    warn.innerHTML = `<b>Dürüst uyarı:</b> Geçmiş testte bu önerilerde alış gerçekleştiğinde işlem başı ortalama sonuç <b>${sgn(erAll)}%${P1(erAll ?? 0)}</b> oldu (komisyon/kayma %0,2 dahil) — yani ortalamada <b>zarar</b>.${G ? ` Son 2 yılın verisiyle ${G.configs.toLocaleString("tr-TR")} farklı satış hedefi, zarar kes, süre ve alış türü denendi; eğitim döneminde (${G.train}) iyi görünen ayarların hiçbiri sonraki dönemde (${G.test}) kârlı çıkmadı.` : ""} İhtimaller gerçek hesaptır ama kâr garantisi yoktur; bilgi amaçlıdır.`; }
+  const shown = SUP_ALL ? items : items.slice(0, 10);
+  const pc = (x, b) => { if (x == null || !b) return ""; const v = (x / b - 1) * 100; return sgn(v) + "%" + F1.format(Math.abs(v)); };
+  tb.innerHTML = (items.length ? "" : `<tr><td colspan="7" class="empty">Bugün kuralları sağlayan hisse yok.</td></tr>`) + shown.map(it => {
     const q = Q[it.c] || {}, p = q.p ?? it.p;
-    const nw = it.nw ? `<span class="supnews ${it.nw.tone > 0 ? "pos" : "neg"}">${it.nw.tone > 0 ? "▲ Olumlu haber" : "▼ Haber"}: ${it.nw.u ? `<a href="${esc(it.nw.u)}" target="_blank" rel="noopener">${esc(it.nw.t)}</a>` : esc(it.nw.t)}</span>` : `<span class="supnews flat">Güncel haber etkisi yok (nötr)</span>`;
+    const state = it.fillD ? `<b class="up">Alındı (${dm(it.fillD)})</b> · satış fiyatı bekleniyor` : `<b>Alış bekleniyor</b> · ${tsd(it.opened)} tarihinden beri`;
     return `<tr data-c="${esc(it.c)}" tabindex="0">
       <td class="code">${esc(it.c)}</td>
       <td class="r" data-f="p">${fp(p)}${q.cp != null ? ` <span class="pill ${cls(q.cp)}">${fpct(q.cp)}</span>` : ""}</td>
-      <td class="r"><span class="sv"><b class="mono">${fp(it.buy)}</b> <span class="flat">${Math.abs(it.buy / p - 1) < 0.0005 ? "güncel fiyatta" : pc(it.buy, p)}</span><small class="flat">gerçekleşme %${it.fl}</small></span></td>
-      <td class="r"><span class="sv"><b class="mono">${fp(it.tg)}</b> <span class="up">${pc(it.tg, it.buy)}</span><small class="flat">alıştan; R/K ${F1.format(it.rr)}</small></span></td>
+      <td class="r"><span class="sv"><b class="mono">${fp(it.buy)}</b><small>bu fiyattan alımın gerçekleşme ihtimali <b>%${it.fl}</b> (3 iş günü)</small></span></td>
+      <td class="r"><span class="sv"><b class="mono">${fp(it.tg)}</b> <span class="up">${pc(it.tg, it.buy)}</span><small>alındıktan sonra bu fiyata gelme ihtimali <b>%${it.g}</b> (5 iş günü)</small></span></td>
       <td class="r"><span class="sv"><b class="mono">${fp(it.st)}</b> <span class="down">${pc(it.st, it.buy)}</span></span></td>
-      <td class="r"><span class="sv"><span class="supconf">%${it.g}</span><small class="flat">birleşik %${it.j}</small></span></td>
-      <td class="why"><span><b>${esc(it.bl)}</b> · ${esc(it.why)}</span>${nw}<span class="flat supwhen">hesap ${calcAt}</span></td>
+      <td class="r"><span class="sv"><b class="mono ${cls(it.erf)}">${it.erf != null ? sgn(it.erf) + "%" + P1(it.erf) : "—"}</b><small>alış gerçekleşirse, ort.</small></span></td>
+      <td class="why"><span>${state}</span><span class="flat">${esc(it.bl)} · ${esc(it.why)}</span></td>
     </tr>`;
   }).join("");
   if (more) { more.hidden = items.length <= 10; more.textContent = SUP_ALL ? "Daha az göster" : `Tümünü göster (${items.length})`; }
-  if (how) {
-    const f = bt.fill, c = bt.cond, j = bt.joint, r = bt.ret || {}, n = x => x.toLocaleString("tr-TR");
-    how.innerHTML = `<b>Yöntem:</b> Son günlerde düşmüş, dibe yakın hisselerde limit (destek üstü), dünün tepesini aşınca kırılım alışı ve ATR bazlı alış seviyeleri denenir; her biri için <b>(1)</b> sonraki 3 işlem gününde emrin gerçekleşme ihtimali ve <b>(2)</b> gerçekleşirse 5 işlem günü içinde <b>+%3</b> hedefe (gün içi tepe) değme ihtimali, geçmiş veriyle (ileri yürüyüşlü test) ayrı ayrı kalibre edilir. İkisi de ≥ %50 olanlardan birleşik ihtimali en yüksek plan seçilir; stop, alışın %4–7 altındadır (ATR’ye göre). <b>Güven</b> = (2); <b>birleşik</b> = (1) × (2).`
-      + (f ? ` <b>Geçmiş test</b> (${dmy(bt.from)} – ${dmy(bt.to)}, ${n(f.n)} seçim): alış gerçekleşme gerçekleşen <b>%${pct1(f.rate)}</b> (tahmin %${pct1(f.meanP)}); gerçekleşenlerde hedefe ulaşma <b>%${pct1(c.rate)}</b> (örneklem ${n(c.n)}; tüm düşüş kurulumlarında taban %${pct1(bt.baseCond)} – fark küçüktür); birleşik <b>%${pct1(j.rate)}</b>.` : "")
-      + (r.mean != null ? ` <b>Dikkat:</b> aynı kuralla (stop dahil, hedef/stop yoksa 5. gün kapanışı) geçmişte işlem başına ortalama getiri <b>%${pct1(r.mean).replace("-", "−")}</b> ve işlemlerin %${pct1(r.stopFirst)}’inde stop hedeften önce (veya aynı gün) değdi; yani isabet oranı yüksek olsa da kayıplar kazançlardan büyük olabilir (R/K &lt; 1). Bu liste bir kazanç garantisi değil, olasılık hesabıdır.` : "")
-      + ` Haberler olasılığı artırmaz: olumsuz haber tonu olan hisseler elenir. Gerçekleşme varsayımı: limit emir fiyatına değince dolar (sıra beklemesi dikkate alınmaz). Fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.`;
-  }
+  if (done) { const cl = (SUP.closed || []).slice(0, 5); done.hidden = !cl.length;
+    done.innerHTML = `<b>Son kapanan öneriler:</b> ` + cl.map(x => `${esc(x.c)} ${x.res === "satış fiyatına ulaştı" ? `<span class="up">satış fiyatına ulaştı</span>` : x.res === "zarar kes" ? `<span class="down">zarar kes</span>` : `<span class="flat">${esc(x.res)}</span>`}${x.ret != null ? ` (${sgn(x.ret)}%${P1(x.ret)})` : ""}`).join(" · ")
+      + (SUP.doneStat ? ` <span class="flat">— kapanan ${SUP.doneStat.n} işlemin ortalaması ${sgn(SUP.doneStat.m)}%${P1(SUP.doneStat.m)}</span>` : ""); }
+  if (how) { const f = bt.fill, c = bt.cond;
+    how.innerHTML = `<b>Nasıl hesaplanır:</b> Son günlerde düşmüş hisselerde alış seviyeleri (güncel fiyat, destek üstü, dünkü tepenin aşılması) denenir. Her biri için geçmiş verilerle iki ihtimal ölçülür: alış fiyatına 3 iş günü içinde gelme ve alındıktan sonra 5 iş günü içinde satış fiyatına (+%3) gelme. Beklenen kâr, aynı ihtimal grubundaki geçmiş işlemlerin gerçekleşen ortalamasıdır (zarar kes dahil, %0,2 maliyet düşülmüş). Sıralama beklenen kâra, sonra ihtimale göredir.`
+      + (f ? ` Geçmiş test (${f.n.toLocaleString("tr-TR")} öneri): alış gerçekleşme %${F1.format(f.rate * 100)}, alındıktan sonra satış fiyatına gelme %${F1.format(c.rate * 100)} (${c.n.toLocaleString("tr-TR")} işlem).` : "")
+      + ` Fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.`; }
 }
 document.addEventListener("click", e => { if (e.target.id === "supMore") { SUP_ALL = !SUP_ALL; renderSupports(); } });
 

@@ -1,10 +1,10 @@
-// Güçlü Destek Önerileri v2 — "şu an düşüşte ama 5 işlem günü içinde toparlanabilir" listesi.
+// Güçlü Destek Önerileri v4 — "şu an düşüşte ama 5 işlem günü içinde toparlanabilir" listesi.
 // Her Actions çalışmasında yeniden hesaplanır: modeli (günde bir kez, yeni günlük mum gelince) geçmiş veriyle eğitip
 // kalibre eder, bugünkü kurulumları puanlar, haber tonuyla süzer ve data/supports.json dosyasına yazar.
 const E = require("../engine.js"), R = require("./rebound-model.js"), fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, ".."), HD = path.join(ROOT, "data/h"), ND = path.join(ROOT, "data/n"), LD = path.join(ROOT, "data/lv");
 const OUT = path.join(ROOT, "data/supports.json"), MODEL = path.join(LD, "_rebound.json");
-const MAX_ROWS = 40, MIN_G = 0.50, NEWS_VETO = -1.0;
+const MAX_ROWS = 20, COST = 0.002, FILL_DAYS = 3, HOLD_DAYS = 5, STATE = path.join(LD, "_supports_state.json"), MIN_G = 0.50, NEWS_VETO = -1.0;
 const rd = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
 const tz = {timeZone: "Europe/Istanbul"}, nowS = Date.now() / 1000;
 const today = new Date(nowS * 1000).toLocaleDateString("en-CA", tz);
@@ -59,18 +59,24 @@ function trainEntry(P) {
     byType: [0, 1, 2].map(t => { const g = picks.filter(o => o.type === t), f = g.filter(o => o.fill); return {type: t, n: g.length, nFill: f.length, fill: hit(g, "fill"), cond: hit(f, "win"), ret: mean(f, "ret"), sf: mean(f, "sf")}; }),
     baseFill: hit(oos, "fill"), baseCond: hit(oos.filter(o => o.fill), "win"), capF, capC, capC2
   };
+  // beklenen getiri: seçilen ve alışı gerçekleşen işlemlerin, Güven kovasına göre geçmişte gerçekleşen ortalama getirisi (maliyet ayrıca düşülür)
+  bt.erB = COND_EDGES.slice(0, -1).map((lo, k) => { const g = fl.filter(o => o.gc >= lo && o.gc < COND_EDGES[k + 1]); return g.length >= 100 ? +(g.reduce((s, o) => s + o.ret, 0) / g.length).toFixed(4) : null; });
+  bt.erAll = fl.length ? +(fl.reduce((s, o) => s + o.ret, 0) / fl.length).toFixed(4) : null;
   const med = (a, q) => a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : null;
   const eta = {hit: [med(win.map(o => o.hd), 0.5), med(win.map(o => o.hd), 0.75)], fill: [med(fl.map(o => o.fd), 0.5), med(fl.map(o => o.fd), 0.75)]};
   return {models: {fill: {sc: mf.sc, mod: mf.mod, cal: calF}, cond: {sc: mc.sc, mod: mc.mod, cal: calC}}, bt, eta};
 }
 
+// 07.12.2026 ızgara çalışması (2 yıllık veri, 36.300 ayar; eğitim 03.2025–02.2026, ileri test 23.03–04.12.2026, %0,2 maliyet):
+// eğitimde seçilen ayarların hiçbiri ileri dönemde kârlı çıkmadı. Ayrıntı raporda; sayfadaki not buna dayanır.
+const GRID = {configs: 36300, train: "03.2025–02.2026", test: "23.03.2026–04.12.2026", stable: 118, stablePosOOS: 0, bestTrain: {n: 2527, m: -0.0403, lo: -0.1115, hi: 0.0308}, wfBest: {m: 0.0074, lo: -0.0178, hi: 0.0325, n: 1147}};
 const TYPE_TXT = {0: "Limit alış", 1: "Destek üstü limit alış", 2: "Kırılım alışı (dünün tepesi aşılırsa)"};
 function main() {
   fs.mkdirSync(LD, {recursive: true});
   const codes = fs.readdirSync(HD).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
   const raw = {}; for (const c of codes) { const H = rd(path.join(HD, c + ".json")); if (H && H.c && H.c.length) raw[c] = E.completed(H, cutoff); }
   const P = R.prep(raw), lastDate = P.dates[P.dates.length - 1];
-  const key = "v3b|" + lastDate + "|" + Object.keys(P.all).length;
+  const key = "v4|" + lastDate + "|" + Object.keys(P.all).length;
   let M = rd(MODEL);
   if (!M || M.key !== key) { const t0 = Date.now(); M = {key, ...trainEntry(P), at: Math.round(nowS)}; fs.writeFileSync(MODEL, JSON.stringify(M)); console.log(`rebound: model + kalibrasyon yeniden hesaplandı (${((Date.now() - t0) / 1000).toFixed(1)} sn)`); }
   else console.log("rebound: model önbellekten (" + key + ")");
@@ -107,10 +113,44 @@ function main() {
     if (nn.n && nn.top.length) { const t = nn.top[0], src = news.find(z => z.t === t[0]); it.nw = {t: t[0], tone: t[1], u: src && src.u || null, s: nn.s}; }
     items.push(it);
   }
-  items.sort((a, b) => b.g - a.g || b.j - a.j || b.raw - a.raw);
-  const out = items.slice(0, MAX_ROWS);
-  fs.writeFileSync(OUT, JSON.stringify({v: 3, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: out.length, items: out,
-    bt: {...bt, eta: M.eta, trainedAt: M.at}}));
-  console.log(`güçlü destek v3: son mum ${lastDate} · ${nSetup} düşüşte kurulum · alış+Güven kuralını geçen ${cands.length} · haber elenen ${vetoed} · plandan kopan ${moved} · listelenen ${out.length}/${items.length}`);
+  // beklenen kâr (maliyet düşülmüş): alış gerçekleşme × (o Güven kovasında geçmişte gerçekleşen ortalama getiri − maliyet)
+  const erOf = g => { const k = COND_EDGES.findIndex((lo, j) => g >= lo && g < COND_EDGES[j + 1]); const v = k >= 0 && bt.erB && bt.erB[k] != null ? bt.erB[k] : bt.erAll; return v == null ? null : v - COST; };
+  for (const it of items) { const er = erOf(it.g / 100); it.erf = er == null ? null : +(er * 100).toFixed(2); it.er = er == null ? null : +(it.fl / 100 * er * 100).toFixed(2); }
+  items.sort((a, b) => (b.erf ?? -99) - (a.erf ?? -99) || b.g - a.g || b.fl - a.fl); // alış gerçekleşirse beklenen kâr; eşitse Güven, sonra alış ihtimali
+
+  // ---- kalıcı takip: açık planlar kapanış koşulu oluşana kadar sabit kalır ----
+  const ST0 = rd(STATE) || {open: [], closed: []};
+  const barsAfter = (c, d0) => { const H = rd(path.join(HD, c + ".json")); const out = [];
+    if (H && H.t) for (let k = 0; k < H.t.length; k++) { const d = new Date((H.t[k] + 10800) * 1000).toISOString().slice(0, 10); if (d > d0) out.push({d, h: H.h[k] ?? H.c[k], l: H.l[k] ?? H.c[k], c: H.c[k]}); }
+    const q = Q[c]; if (q && q.p != null && q.t) { const d = new Date((q.t + 10800) * 1000).toISOString().slice(0, 10); if (d > d0) { const last = out[out.length - 1];
+      const qb = {d, h: q.h ?? q.p, l: q.l ?? q.p, c: q.p}; if (last && last.d === d) { last.h = Math.max(last.h, qb.h); last.l = Math.min(last.l, qb.l); last.c = qb.c; } else out.push(qb); } }
+    return out; };
+  const open = [], closed = ST0.closed || []; let nClosed = 0;
+  for (const pl of ST0.open || []) {
+    // gün içinde açılan planda o günün mumu (öneriden önceki fiyatları da içerdiği için) sayılmaz
+    const oD = new Date((pl.opened + 10800) * 1000).toISOString().slice(0, 10), oHM = new Date((pl.opened + 10800) * 1000).toISOString().slice(11, 16);
+    const bars = barsAfter(pl.c, oHM >= "10:00" && oD > pl.asof ? oD : pl.asof); let st = null, ret = null, fillD = pl.fillD || null;
+    let k0 = 0;
+    if (!fillD) { for (let k = 0; k < Math.min(FILL_DAYS, bars.length); k++) { const b = bars[k]; if (pl.kind === "stop" ? b.h >= pl.buy : b.l <= pl.buy) { fillD = b.d; k0 = k; break; } }
+      if (!fillD && bars.length >= FILL_DAYS) st = "alış gerçekleşmedi"; }
+    else k0 = bars.findIndex(b => b.d === fillD);
+    if (fillD && !st) {
+      if (bars[k0] && bars[k0].l <= pl.st) { st = "zarar kes"; ret = pl.st / pl.buy - 1 - COST; }
+      for (let k = k0 + 1; !st && k < bars.length && k <= k0 + HOLD_DAYS; k++) { const b = bars[k];
+        if (b.l <= pl.st) { st = "zarar kes"; ret = pl.st / pl.buy - 1 - COST; } else if (b.h >= pl.tg) { st = "satış fiyatına ulaştı"; ret = pl.tg / pl.buy - 1 - COST; } }
+      if (!st && bars.length > k0 + HOLD_DAYS) { st = "süre doldu"; ret = bars[k0 + HOLD_DAYS].c / pl.buy - 1 - COST; }
+    }
+    if (st) nClosed++, closed.unshift({c: pl.c, buy: pl.buy, tg: pl.tg, st: pl.st, opened: pl.opened, fillD, res: st, ret: ret == null ? null : +(ret * 100).toFixed(2), at: Math.round(nowS)});
+    else { const q = Q[pl.c] || {}; open.push({...pl, fillD, p: q.p != null ? +q.p.toFixed(2) : pl.p}); }
+  }
+  const have = new Set(open.map(x => x.c)), recent = new Set(closed.filter(x => nowS - x.at < 3 * 86400).map(x => x.c));
+  for (const it of items) { if (open.length >= MAX_ROWS) break; if (have.has(it.c) || recent.has(it.c)) continue;
+    open.push({...it, kind: it.bt === 2 ? "stop" : "limit", asof: lastDate, opened: Math.round(nowS)}); have.add(it.c); }
+  open.sort((a, b) => (b.erf ?? -99) - (a.erf ?? -99) || b.g - a.g || b.fl - a.fl);
+  const ST1 = {open, closed: closed.slice(0, 30), u: Math.round(nowS)}; fs.writeFileSync(STATE, JSON.stringify(ST1));
+  const done = ST1.closed.filter(x => x.ret != null), doneStat = done.length ? {n: done.length, hit: done.filter(x => x.res === "satış fiyatına ulaştı").length, m: +(done.reduce((s, x) => s + x.ret, 0) / done.length).toFixed(2)} : null;
+  fs.writeFileSync(OUT, JSON.stringify({v: 4, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: open.length, items: open,
+    closed: ST1.closed.slice(0, 8), doneStat, grid: GRID, cost: COST, bt: {...bt, eta: M.eta, trainedAt: M.at}}));
+  console.log(`güçlü destek v4: son mum ${lastDate} · ${nSetup} düşüşte kurulum · aday ${items.length} · açık plan ${open.length} · bu çalışmada kapanan ${nClosed}`);
 }
 try { main(); } catch (e) { console.error("rebound hata (eski dosya korunur):", e && e.stack || e); }
