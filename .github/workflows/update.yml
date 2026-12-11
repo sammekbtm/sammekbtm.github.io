@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: "*/5 6-15 * * 1-5"   # BIST seansı (TR 09:00-18:59) her 5 dk
     - cron: "17 */2 * * *"       # seans dışı 2 saatte bir (kapanış + haberler)
+    - cron: "30-55/5 5 * * 1-5"  # seans öncesi (TR 08:30-08:55): Açılış Öncesi Fırsat listesi
   workflow_dispatch:
   push:
     branches: [main]
@@ -40,6 +41,8 @@ jobs:
         run: node scripts/levels.js
       - name: Güçlü destek önerileri (düşüşte, 5 gün içinde toparlanma olasılığı)
         run: node scripts/rebound.js
+      - name: Açılış öncesi fırsat (seans öncesi günde bir kez seçilir, gün içi sadece durum)
+        run: node scripts/premarket.js
       - name: Varant seviyeleri + öneri listesi + backtest
         run: node scripts/warrants.js
       - name: Bülten önbelleğini artifact dışına al

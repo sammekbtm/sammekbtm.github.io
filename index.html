@@ -13,7 +13,7 @@
 <meta name="application-name" content="sammekBTM">
 <meta name="apple-mobile-web-app-title" content="sammekBTM">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 <script>/* açılış animasyonu: her açılışta oynar (?nointro=1 ile atlanır) */
 if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add('intro-on');</script>
 </head>
@@ -86,6 +86,16 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
     <button class="supmore" id="supMore" type="button" hidden></button>
     <p class="supdone" id="supDone" hidden></p>
     <p class="disc" id="supHow">Kurallarla otomatik seçilir; fiyatlar ~15 dk gecikmelidir. Yatırım tavsiyesi değildir.</p>
+  </section>
+
+  <section class="supbox glass pmbox" id="pmbox">
+    <h2>AÇILIŞ ÖNCESİ FIRSAT <small>bugün düşük açılıp gün içinde toparlanması beklenen hisseler: alış, hedef satış ve ihtimaller</small></h2>
+    <p class="supwarn pmnote" id="pmNote"></p>
+    <p class="supstamp" id="pmStamp"></p>
+    <label class="pmamt">Yatırım tutarı (hisse başına): <input id="pmAmt" type="number" min="100" step="1000" value="10000" inputmode="numeric"> TL <span class="flat">— varsayılan 10.000 TL; TL kâr bu tutarla hesaplanır, beklenen kârı 20 TL altında kalanlar listelenmez</span></label>
+    <div class="pmlist" id="pmList"><p class="loading">Liste yükleniyor…</p></div>
+    <button class="supmore" id="pmMore" type="button" hidden></button>
+    <p class="disc">Her işlem günü seans öncesi otomatik ve sıfırdan seçilir, gün içinde seçim değişmez; sadece alış/hedef durumu güncellenir. Tek günlüktür: alış olmazsa emir gün sonunda iptal, alış olursa en geç gün sonu kapanışta satılır. Yatırım tavsiyesi değildir.</p>
   </section>
 
   <section class="kk glass" id="kirilim">
@@ -206,6 +216,7 @@ if(!/[?&]nointro=1/.test(location.search))document.documentElement.classList.add
 <script src="intro.js?v=4"></script>
 <script src="engine.js?v=2"></script>
 <script src="app.js?v=15"></script>
+<script src="premarket-ui.js?v=1"></script>
 <script src="varant-model.js?v=3"></script>
 <script src="varants.js?v=5"></script>
 <script src="btm.js?v=1"></script>
