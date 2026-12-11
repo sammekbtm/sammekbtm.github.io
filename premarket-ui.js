@@ -9,15 +9,15 @@
   const dLong = d => new Date(d + "T12:00:00Z").toLocaleDateString("tr-TR", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
   const dm = s => s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4) + " " + s.slice(11, 16);
   let D = null, ALL = false;
-  const amtEl = $p("pmAmt"); try { const a = +localStorage.getItem("pmAmt"); if (a >= 100) amtEl.value = a; } catch (x) {}
-  amtEl.addEventListener("input", () => { try { localStorage.setItem("pmAmt", amtEl.value); } catch (x) {} render(); });
+  const amtEl = $p("pmAmt"); try { const a = +localStorage.getItem("pmAmt5"); if (a >= 100) amtEl.value = a; } catch (x) {}
+  amtEl.addEventListener("input", () => { try { localStorage.setItem("pmAmt5", amtEl.value); } catch (x) {} render(); });
   $p("pmMore").addEventListener("click", () => { ALL = !ALL; render(); });
   function calc(it, amt) { const lot = Math.floor(amt / it.L); const inv = lot * it.L;
     return { lot, inv, exp: inv * it.er, tgt: lot * (it.T - it.L) - inv * 0.002 }; }
   function render() {
     const list = $p("pmList"), stamp = $p("pmStamp"), note = $p("pmNote"), more = $p("pmMore");
     if (!D || !D.items) { list.innerHTML = `<p class="loading">Liste yükleniyor…</p>`; return; }
-    const t = todayTR(), amt = Math.max(100, +amtEl.value || D.amount || 10000);
+    const t = todayTR(), amt = Math.max(100, +amtEl.value || D.amount || 5000);
     if (D.for < t) { list.innerHTML = `<p class="pmempty">Bugünün listesi henüz hazırlanmadı (seans öncesi 08:30–09:55 arasında hesaplanır). Önceki günün listesi geçersiz olduğu için gösterilmiyor.</p>`; stamp.innerHTML = ""; more.hidden = true; return; }
     const isToday = D.for === t;
     stamp.innerHTML = `<b>${isToday && !D.preview ? "Bugün" : dLong(D.for).replace(/^./, c => c.toUpperCase()) + " için"}</b> ${D.preview ? `<span class="pmtag">önizleme · son kapanışla (${D.lastBar.slice(8, 10)}.${D.lastBar.slice(5, 7)}) hesaplandı, o sabah seans öncesi sıfırdan yeniden hesaplanır</span>` : `<span class="pmtag ok">kesin liste · gün boyu değişmez</span>`} · Hesaplama: <b class="mono">${dm(D.at)}</b>${D.upd && D.upd !== D.at ? ` · durum güncellemesi ${D.upd.slice(11, 16)}` : ""} (TR saati)`;

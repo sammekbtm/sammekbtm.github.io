@@ -3,7 +3,7 @@
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
 const PM = require("./premarket-model.js"), CAL = require("./premarket-calib.json");
 const ROOT = path.join(__dirname, ".."), OUT = path.join(ROOT, "data", "premarket.json"), STATE = path.join(ROOT, "data", "lv", "_pm_state.json");
-const TMP = process.env.PM_DIR || "/tmp/pm_h", POOL = 30, AMOUNT = 10000, MIN_TL = 20;
+const TMP = process.env.PM_DIR || "/tmp/pm_h", POOL = 30, AMOUNT = 5000, MIN_TL = 20;
 const nowS = Date.now() / 1000, isoTR = t => new Date((t + 10800) * 1000).toISOString(), today = isoTR(nowS).slice(0, 10), hm = isoTR(nowS).slice(11, 16);
 const wd = d => new Date(d + "T12:00:00Z").getUTCDay();
 const nextWd = d => { let t = new Date(d + "T12:00:00Z"); do t = new Date(+t + 864e5); while ([0, 6].includes(t.getUTCDay())); return t.toISOString().slice(0, 10); };
