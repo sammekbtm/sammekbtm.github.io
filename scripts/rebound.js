@@ -71,6 +71,17 @@ function trainEntry(P) {
 // eğitimde seçilen ayarların hiçbiri ileri dönemde kârlı çıkmadı. Ayrıntı raporda; sayfadaki not buna dayanır.
 const GRID = {configs: 36300, train: "03.2025–02.2026", test: "23.03.2026–04.12.2026", stable: 118, stablePosOOS: 0, bestTrain: {n: 2527, m: -0.0403, lo: -0.1115, hi: 0.0308}, wfBest: {m: 0.0074, lo: -0.0178, hi: 0.0325, n: 1147}};
 const TYPE_TXT = {0: "Limit alış", 1: "Destek üstü limit alış", 2: "Kırılım alışı (dünün tepesi aşılırsa)"};
+
+// Yükseliş potansiyeli süzgeci: hisse detayındaki "ÖZET / POTANSİYEL" ile aynı kural.
+// toplam = teknik puan (quotes.json sig.sc) + haber puanı (son 7 gün: (olumlu − olumsuz başlık) × 0,5, −2..+2 arası).
+// toplam ≥ 0,75 → detay sayfası "YUKARI YÖNLÜ POTANSİYEL" (veya ≥ 2,5 "GÜÇLÜ YUKARI POTANSİYEL SİNYALLERİ") der. Yalnızca bunlar listelenir.
+const UP_MIN = 0.75;
+function upsideOf(c, SIG) {
+  const s = SIG[c]; if (!s || s.sc == null) return null;
+  const news = (rd(path.join(ND, c + ".json")) || {}).n || [], recent = news.filter(x => nowS - x.d < 7 * 86400);
+  const ns = Math.max(-2, Math.min(2, (recent.filter(x => x.x > 0).length - recent.filter(x => x.x < 0).length) * 0.5));
+  return +(s.sc + ns).toFixed(2);
+}
 function main() {
   fs.mkdirSync(LD, {recursive: true});
   const codes = fs.readdirSync(HD).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
@@ -80,7 +91,8 @@ function main() {
   let M = rd(MODEL);
   if (!M || M.key !== key) { const t0 = Date.now(); M = {key, ...trainEntry(P), at: Math.round(nowS)}; fs.writeFileSync(MODEL, JSON.stringify(M)); console.log(`rebound: model + kalibrasyon yeniden hesaplandı (${((Date.now() - t0) / 1000).toFixed(1)} sn)`); }
   else console.log("rebound: model önbellekten (" + key + ")");
-  const bt = M.bt, Q = (rd(path.join(ROOT, "data/quotes.json")) || {}).q || {};
+  const bt = M.bt, QD = rd(path.join(ROOT, "data/quotes.json")) || {}, Q = QD.q || {}, SIG = QD.sig || {};
+  const upCache = {}, upOf = c => c in upCache ? upCache[c] : (upCache[c] = upsideOf(c, SIG)), hasUp = c => { const u = upOf(c); return u != null && u >= UP_MIN; };
   const gF = r => capApply(R.applyPlatt(M.models.fill.cal, r), FILL_EDGES, bt.capF), gC = r => capApply(capApply(R.applyPlatt(M.models.cond.cal, r), COND_EDGES, bt.capC), COND_EDGES, bt.capC2);
   const cands = []; let nSetup = 0, nEl = 0;
   for (const c in P.all) {
@@ -95,20 +107,21 @@ function main() {
     if (best) { nEl++; cands.push({c, S, i, f, A: E0.A, ref: E0.ref, ...best}); }
   }
   const L = c => rd(path.join(LD, c + ".json"));
-  const items = []; let vetoed = 0, moved = 0;
+  const items = []; let vetoed = 0, moved = 0, nNoUp = 0;
   for (const x of cands) {
     const {c, S, i, f, e, A, ref} = x, q = Q[c] || {}, p = q.p != null ? q.p : ref;
     // fiyat bu plandan kopmuşsa (hedefe yaklaşmış, stopa inmiş ya da alış seviyesinden 0,5 ATR'den fazla yukarı kaçmış) öneri anlamsız
     if (p >= e.tg || p <= e.stop || p > Math.max(ref, e.buy) + 0.5 * A) { moved++; continue; }
     const news = (rd(path.join(ND, c + ".json")) || {}).n || [], nn = E.newsScore(news, nowS);
     if (nn.s <= NEWS_VETO) { vetoed++; continue; }
+    if (!hasUp(c)) { nNoUp++; continue; } // yükseliş potansiyeli yoksa (detay sayfası kuralı) listeye girmez
     const [r1, r3, r5, , rsi, dLow20, , dd20, , gap50, , volR] = f.x;
     const sg = v => (v > 0 ? "%+" : "%").concat(f1(v)).replace("-", "−");
     const w = [(r1 <= -1.5 ? `son gün ${sg(r1)}, ` : "") + (r3 <= -1.5 ? `3 günde ${sg(r3)}, ` : "") + `5 günde ${sg(r5)}`, `RSI ${Math.round(rsi)}${rsi <= 35 ? " (aşırı satım)" : ""}`, `20 günlük dibe %${f1(dLow20)} uzak`];
     if (volR >= 1.3) w.push(`hacim ${f1(volR)}× ortalama`);
     w.push(gap50 < 0 ? `50 günlük ort. altında` : `50 günlük ort. üstünde`);
     const lv = L(c); if (lv && lv.db && Math.abs(e.buy - lv.db.p) / e.buy <= 0.03) w.push(`güçlü destek ${f1(lv.db.p, 2)} yakın`);
-    const it = {c, p: +p.toFixed(2), ref: +ref.toFixed(2), bt: e.type, bl: TYPE_TXT[e.type], buy: e.buy, fl: Math.round(x.gf * 100), tg: e.tg, st: e.stop, g: Math.round(x.gc * 100), j: Math.round(x.j * 100),
+    const it = {up: upOf(c), c, p: +p.toFixed(2), ref: +ref.toFixed(2), bt: e.type, bl: TYPE_TXT[e.type], buy: e.buy, fl: Math.round(x.gf * 100), tg: e.tg, st: e.stop, g: Math.round(x.gc * 100), j: Math.round(x.j * 100),
       rr: +((e.tg - e.buy) / (e.buy - e.stop)).toFixed(2), why: w.join(" · "), rsi: Math.round(rsi), raw: +x.craw.toFixed(3)};
     if (nn.n && nn.top.length) { const t = nn.top[0], src = news.find(z => z.t === t[0]); it.nw = {t: t[0], tone: t[1], u: src && src.u || null, s: nn.s}; }
     items.push(it);
@@ -144,13 +157,16 @@ function main() {
     else { const q = Q[pl.c] || {}; open.push({...pl, fillD, p: q.p != null ? +q.p.toFixed(2) : pl.p}); }
   }
   const have = new Set(open.map(x => x.c)), recent = new Set(closed.filter(x => nowS - x.at < 3 * 86400).map(x => x.c));
-  for (const it of items) { if (open.length >= MAX_ROWS) break; if (have.has(it.c) || recent.has(it.c)) continue;
+  let nShown = open.filter(x => hasUp(x.c)).length;
+  for (const it of items) { if (nShown >= MAX_ROWS) break; if (have.has(it.c) || recent.has(it.c)) continue; nShown++;
     open.push({...it, kind: it.bt === 2 ? "stop" : "limit", asof: lastDate, opened: Math.round(nowS)}); have.add(it.c); }
   open.sort((a, b) => (b.erf ?? -99) - (a.erf ?? -99) || b.g - a.g || b.fl - a.fl);
+  // açık planlar takipte kalır (satış/zarar kes/süre ile kapanır) ama yükseliş potansiyeli olmayanlar gösterilmez
+  const shownOpen = open.filter(x => hasUp(x.c)).map(x => ({...x, up: upOf(x.c)})).slice(0, MAX_ROWS);
   const ST1 = {open, closed: closed.slice(0, 30), u: Math.round(nowS)}; fs.writeFileSync(STATE, JSON.stringify(ST1));
   const done = ST1.closed.filter(x => x.ret != null), doneStat = done.length ? {n: done.length, hit: done.filter(x => x.res === "satış fiyatına ulaştı").length, m: +(done.reduce((s, x) => s + x.ret, 0) / done.length).toFixed(2)} : null;
-  fs.writeFileSync(OUT, JSON.stringify({v: 4, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: open.length, items: open,
+  fs.writeFileSync(OUT, JSON.stringify({v: 4, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: shownOpen.length, items: shownOpen, upMin: UP_MIN, nNoUp,
     closed: ST1.closed.slice(0, 8), doneStat, grid: GRID, cost: COST, bt: {...bt, eta: M.eta, trainedAt: M.at}}));
-  console.log(`güçlü destek v4: son mum ${lastDate} · ${nSetup} düşüşte kurulum · aday ${items.length} · açık plan ${open.length} · bu çalışmada kapanan ${nClosed}`);
+  console.log(`güçlü destek v4: son mum ${lastDate} · ${nSetup} düşüşte kurulum · aday ${items.length} · açık plan ${open.length} (gösterilen ${shownOpen.length}, yükseliş potansiyeli yok diye elenen aday ${nNoUp}) · bu çalışmada kapanan ${nClosed}`);
 }
 try { main(); } catch (e) { console.error("rebound hata (eski dosya korunur):", e && e.stack || e); }
