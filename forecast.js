@@ -167,6 +167,88 @@
       ${svg}
       <div class="fcleg"><span><i class="a"></i>gerçekleşen</span><span><i class="p"></i>tahmini yol</span><span><i class="b"></i>olası aralık (±1σ)</span></div>
       <div class="fcnote">${esc(newsTxt)} Kapanış için tahmini fiyat: <b class="mono">${f2(pC)} ₺ (${pc(pC / ref - 1)})</b>, olası aralık <b class="mono">${f2(eod.lo)} – ${f2(eod.hi)} ₺</b>. Aralık hissenin kendi günlük oynaklığına (ATR %${(atr * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}) ve gün içi saatlerin tipik oynaklığına göre hesaplandı; geçmiş testte fiyatların yaklaşık %76'sı bu aralıkta kaldı. Aralık ve tahmin Borsa İstanbul'un günlük ±%10 sınırını aşmaz. Yatırım tavsiyesi değildir.</div>`;
+    try { box.insertAdjacentHTML("beforeend", tomorrow({ code, q, I, N, H, Q, sg, atr, nowS, now, qt, mode })); } catch (e) { /* yarın bloğu çizilemezse bugünkü grafik etkilenmez */ }
+  }
+
+  // ---- YARINKİ TAHMİNİ GRAFİK ----
+  // Kalibrasyon (günlük OHLC, ~600 hisse, 25.03–25.12.2026, 114.716 hisse-günü; eğitim 03.12 öncesi, test 03.12–25.12, 10.609 gün):
+  // ertesi gün açılış farkı ~ bugünkü mum (değişim, gövde, kapanışın gün aralığındaki yeri, fitiller), 5/20 gün, trend, kırılım, haber (7 gün, yarı ömür 2 gün).
+  // Test korelasyonu açılış farkı için +0,20 (anlamlı ama orta); açılış→kapanış kısmı için +0,03 (çok zayıf, çoğunlukla piyasa geneli belirler).
+  // Haberin ek katkısı testte küçük (+0,02/+0,04); şişirilmedi. Sabit terimler (dönem eğilimi) çıkarıldı.
+  const WG = [0.2056, -0.1278, -0.0688, -0.0212, -0.0125, 0.0118, -0.0025, -0.0074, 0.0342, 0.0321];
+  const WI = [-0.0522, -0.0012, 0.1183, 0.0125, -0.0544, -0.0001, 0.0009, 0.0231, 0.0028, -0.0469];
+  function tomorrow(o) {
+    const { code, q, I, N, H, sg, atr, nowS, now, qt } = o;
+    const ref = q.p; if (!ref || !atr) return "";
+    // bugünkü mum: açılış gün içi verisinden (yoksa önceki kapanış), yüksek/düşük kotasyondan
+    const cd = qt.d; let op = null;
+    if (I && I.b && I.b.length && trParts(I.b[0][0]).d === cd) { const b = I.b.find(b => b[5] > 0) || I.b[0]; op = b[1]; }
+    const prev = q.pc || ref; if (op == null) op = prev;
+    const hi = Math.max(q.h ?? ref, ref, op), lo = Math.min(q.l ?? ref, ref, op), rng = hi - lo;
+    const cp = (ref / prev - 1) / atr, body = (ref - op) / ref / atr, loc = rng > 0 ? (ref - lo) / rng - 0.5 : 0;
+    const uw = (hi - Math.max(op, ref)) / ref / atr, lw = (Math.min(op, ref) - lo) / ref / atr;
+    const c5 = (sg.c5 || 0) / 100 / atr, c20 = (sg.c20 || 0) / 100 / atr;
+    const trend = sg.ma20 && sg.ma50 ? ((ref > sg.ma50 ? 0.5 : -0.5) + (sg.ma20 > sg.ma50 ? 0.5 : -0.5)) : 0;
+    const brk = (sg.h20 && ref > sg.h20 ? 1 : 0) - (sg.l20 && ref < sg.l20 ? 1 : 0);
+    const nw = newsInfo(N && N.n, nowS);
+    const x = [cp, body, loc, uw, lw, c5, c20, trend, brk, nw.s];
+    const capG = v => Math.max(-1.2 * SD_GAP, Math.min(1.2 * SD_GAP, v));
+    const g = capG(dot(WG, x)) * atr, ia = Math.max(-0.5 * SD_DAY, Math.min(0.5 * SD_DAY, dot(WI, x))) * atr;
+    const target = nextWd(now.d);
+    const lim = p => Math.max(ref * (1 - LIM), Math.min(ref * (1 + LIM), p));
+    // yol: açılış farkı → açılış tepkisi (ilk 30 dk aynı yönde hafif uzama) → öğlen gevşeme → öğleden sonra devam / hafif geri çekilme
+    const path = k => {
+      if (k <= 2) return g * (1 + 0.25 * k / 2);
+      if (k <= 16) { const u = (k - 2) / 14; return g * (1.25 - 0.35 * u) + ia * 0.3 * u; }
+      const u = (k - 16) / 16; return g * (0.9 + 0.1 * u) + ia * (0.3 + 0.7 * Math.pow(u, 0.9));
+    };
+    const sig = k => atr * Math.sqrt(SD_GAP * SD_GAP + SD_DAY * SD_DAY * CUM[k]);
+    const pts = []; for (let k = 0; k <= 32; k++) { const m = lim(ref * Math.exp(path(k))); pts.push({ k, m, lo: lim(m * Math.exp(-sig(k))), hi: lim(m * Math.exp(sig(k))) }); }
+    const pOpen = pts[0].m, pClose = pts[32].m, ch = pClose / ref - 1;
+    const dKey = ch >= 0.002 ? "up" : ch <= -0.002 ? "down" : "flat";
+    const dTxt = dKey === "up" ? "▲ Yükseliş" : dKey === "down" ? "▼ Düşüş" : "► Yatay";
+    const col = dKey === "up" ? "#7fd6a4" : dKey === "down" ? "#ff8a8a" : "#f0c36a";
+    const f1 = v => Number(v).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const tech = sg.sc != null ? sg.sc : 0;
+    const candle = ref > prev * 1.0005 ? "Yeşil" : ref < prev * 0.9995 ? "Kırmızı" : "Nötr"; // önceki kapanışa göre gün yönü
+    const tips = [];
+    if (rng > 0 && loc >= 0.3) tips.push("gün zirvesine yakın kapanış"); else if (rng > 0 && loc <= -0.3) tips.push("gün dibine yakın kapanış");
+    if (lw > 0.35 && lw > 2 * Math.abs(body) && uw < lw / 2) tips.push("çekiç (alt fitil uzun)");
+    if (uw > 0.35 && uw > 2 * Math.abs(body) && lw < uw / 2) tips.push("kayan yıldız (üst fitil uzun)");
+    if (brk > 0) tips.push("20 gün zirvesini kırdı"); else if (brk < 0) tips.push("20 gün dibini kırdı");
+    else if (sg.h20 && ref >= sg.h20 * 0.98) tips.push("dirence yakın"); else if (sg.l20 && ref <= sg.l20 * 1.02) tips.push("desteğe yakın");
+    const basis = `Bugünkü kapanış: ${candle} (${pc(ref / prev - 1)}) · Haber: ${nw.pos} olumlu / ${nw.neg} olumsuz · Teknik: ${tech > 0 ? "+" : tech < 0 ? "−" : ""}${f1(Math.abs(tech))} · Grafik: ${tips.length ? tips.join(", ") : "belirgin formasyon yok"}`;
+    const title = o.mode === "post" ? "SONRAKİ İŞ GÜNÜ AÇILIŞ & GÜN TAHMİNİ" : "YARINKİ TAHMİNİ GRAFİK";
+    const tDate = target.slice(8, 10) + "." + target.slice(5, 7) + "." + target.slice(0, 4);
+    const Wd = 1000, Hh = 300, L = 64, Rr = 16, T = 14, B = 30;
+    let ymin = Math.min(...pts.map(p => p.lo), ref), ymax = Math.max(...pts.map(p => p.hi), ref);
+    const pad = (ymax - ymin) * 0.08 || ref * 0.01; ymin -= pad; ymax += pad;
+    const X = k => L + (Wd - L - Rr) * k / 32, Y = p => T + (Hh - T - B) * (1 - (p - ymin) / (ymax - ymin));
+    const band = pts.map(p => `${X(p.k).toFixed(1)},${Y(p.hi).toFixed(1)}`).join(" ") + " " + pts.slice().reverse().map(p => `${X(p.k).toFixed(1)},${Y(p.lo).toFixed(1)}`).join(" ");
+    const line = pts.map(p => `${X(p.k).toFixed(1)},${Y(p.m).toFixed(1)}`).join(" ");
+    let grid = ""; for (let i = 0; i <= 4; i++) { const p = ymin + (ymax - ymin) * i / 4, y = Y(p); grid += `<line x1="${L}" x2="${Wd - Rr}" y1="${y}" y2="${y}" stroke="#16202b"/><text x="${L - 6}" y="${y + 4}" text-anchor="end" fill="#7d8b99" font-size="13">${f2(p)}</text>`; }
+    for (let k = 0; k <= 32; k += 4) grid += `<text x="${X(k)}" y="${Hh - 8}" text-anchor="middle" fill="#7d8b99" font-size="13">${hm(600 + 15 * k)}</text>`;
+    const rY = Y(ref);
+    // etiket, bugünkü kapanış çizgisiyle çakışmasın: çizgiye yakınsa çizginin öbür yanına
+    const labY = p => { let y = Y(p) - 10; if (Math.abs(Y(p) - rY) < 26) y = Y(p) >= rY ? Y(p) + 22 : Y(p) - 12; if (Math.abs(y - 4 - rY) < 12 && y < Y(p)) y = Y(p) + 22; return Math.max(T + 12, Math.min(Hh - B - 4, y)).toFixed(1); };
+    const svg = `<svg viewBox="0 0 ${Wd} ${Hh}" class="fcsvg" role="img" aria-label="${esc(code)} yarınki tahmini grafik">${grid}
+      <line x1="${L}" x2="${Wd - Rr}" y1="${rY}" y2="${rY}" stroke="#3a4a5a" stroke-dasharray="3 4"/><text x="${Wd - Rr}" y="${rY - 4}" text-anchor="end" fill="#7d8b99" font-size="12">bugünkü kapanış ${f2(ref)}</text>
+      <polygon points="${band}" fill="rgba(240,195,106,.14)" stroke="rgba(240,195,106,.35)"/>
+      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2.8" stroke-dasharray="7 5"/>
+      <circle cx="${X(0)}" cy="${Y(pOpen)}" r="4.5" fill="${col}"/><text x="${X(0) + 8}" y="${labY(pOpen)}" fill="${col}" font-size="13" font-weight="700" paint-order="stroke" stroke="#0b1117" stroke-width="4">Açılış: ${f2(pOpen)}</text>
+      <circle cx="${X(32)}" cy="${Y(pClose)}" r="4.5" fill="${col}"/><text x="${X(32) - 8}" y="${labY(pClose)}" text-anchor="end" fill="${col}" font-size="13" font-weight="700" paint-order="stroke" stroke="#0b1117" stroke-width="4">Kapanış: ${f2(pClose)}</text>
+    </svg>`;
+    return `<div class="fctom">
+      <div class="fchead"><b>${title} · ${tDate}</b> <small>${DAYS[new Date(target + "T12:00:00Z").getUTCDay()]} · 10:00–18:00 · 15 dk adımlarla</small></div>
+      <div class="fc2h ${dKey}">
+        <div class="fc2h-top"><span class="fcdir ${dKey}">${dTxt}</span><span class="fc2h-t">Gün sonu beklentisi</span></div>
+        <div class="fc2h-r fc2h-target">Açılış: <b class="mono">${f2(pOpen)} ₺ (${pc(pOpen / ref - 1)})</b> · Kapanış hedefi: <b class="mono ${dKey === "up" ? "up" : dKey === "down" ? "down" : ""}">${f2(pClose)} ₺ (${pc(ch)})</b></div>
+        <div class="fc2h-b">${esc(basis)}</div>
+      </div>
+      ${svg}
+      <div class="fcleg"><span><i class="p"></i>tahmini yol</span><span><i class="b"></i>olası aralık (±1σ, gecelik fark dahil)</span></div>
+      <div class="fcnote">Haberler, bugünkü kapanış mumu ve teknik/grafik tüyolarına göre çizilen tahmindir, kesin değildir · Yatırım tavsiyesi değildir. Geçmiş testte açılış yönü tahmini orta düzeyde tuttu; gün içi seyri ise çoğunlukla piyasanın geneli belirler, bu kısım zayıftır.${cd !== now.d ? " Veri " + dmy(cd) + " tarihli son fiyata göre." : ""}</div>
+    </div>`;
   }
 
   function code() { const d = document.getElementById("detail"); if (!d || d.hidden) return null; const c = (document.getElementById("dbcode") || {}).textContent; return c && c.trim() || null; }
