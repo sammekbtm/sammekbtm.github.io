@@ -69,7 +69,7 @@
     const atr = atrPct(H, target);
     if (!atr) { box.innerHTML = `<div class="fchead"><b>BUGÜN TAHMİNİ İLERLEME</b></div><div class="loading">Bu hisse için yeterli geçmiş veri yok; tahmin çizilemedi.</div>`; return; }
     // referans fiyat ve önceki kapanış
-    let ref, pc0, kNow = 0; const actual = [];
+    let ref, pc0, kNow = 0, hasToday = false; const actual = [];
     if (mode === "live") {
       ref = q.p; pc0 = q.pc || q.p;
       const qtoday = qt.d === target;
@@ -79,7 +79,7 @@
         for (const [k, p] of pts) actual.push([k, p]);
         if (actual.length) { kNow = Math.max(kNow, Math.floor(actual[actual.length - 1][0])); }
       }
-      const hasToday = actual.length > 0; // bugünün gün içi mumları yoksa gerçekleşen çizgi çizilmez
+      hasToday = actual.length > 0; // bugünün gün içi mumları yoksa gerçekleşen çizgi çizilmez
       if (hasToday) actual.push([Math.max(kNow, actual[actual.length - 1][0]), ref]);
       if (actual.length) kNow = Math.max(kNow, Math.floor(actual[actual.length - 1][0]));
     } else if (mode === "pre") { ref = qt.d < target ? q.p : (q.pc || q.p); pc0 = ref; }
