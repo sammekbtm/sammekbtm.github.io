@@ -124,13 +124,13 @@ function renderSupports() {
   const bt = SUP.bt || {}, G = SUP.grid, P1 = x => F1.format(Math.abs(x)), sgn = x => x > 0 ? "+" : x < 0 ? "−" : "";
   const dm = s => s ? s.slice(8, 10) + "." + s.slice(5, 7) : "", tsd = u => new Date(u * 1000).toLocaleDateString("tr-TR", {timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit"});
   const calcAt = SUP.u ? new Date(SUP.u * 1000).toLocaleString("tr-TR", {timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
-  if (stamp) stamp.innerHTML = `Son hesap: <b class="mono">${calcAt}</b> · her güncellemede kontrol edilir; satış fiyatına gelen, zarar kese inen ya da süresi dolan hisse listeden çıkar, yerine yenisi girer.`;
+  if (stamp) stamp.innerHTML = `Son hesap: <b class="mono">${calcAt}</b> · her güncellemede kontrol edilir; satış fiyatına gelen, zarar kese inen ya da süresi dolan hisse listeden çıkar, yerine yenisi girer.${SUP.buyToday ? " Listede yalnızca yükseliş potansiyeli olan ve bugün alınması mantıklı planlar var: alış henüz gerçekleşmemiş, fiyat alış seviyesinde ya da alışa en fazla 0,5 günlük oynaklık (ATR) uzaklıkta, satış fiyatına ulaşmamış, tavanda/tabanda değil ve tahmini Aşağı değil. Diğer açık planlar listede görünmeden takip edilir." : ""}`;
   const erAll = bt.erAll != null ? (bt.erAll - (SUP.cost || 0)) * 100 : null;
   if (warn) { warn.hidden = !(erAll != null && erAll <= 0);
     warn.innerHTML = `<b>Dürüst uyarı:</b> Geçmiş testte bu önerilerde alış gerçekleştiğinde işlem başı ortalama sonuç <b>${sgn(erAll)}%${P1(erAll ?? 0)}</b> oldu (komisyon/kayma %0,2 dahil) — yani ortalamada <b>zarar</b>.${G ? ` Son 2 yılın verisiyle ${G.configs.toLocaleString("tr-TR")} farklı satış hedefi, zarar kes, süre ve alış türü denendi; eğitim döneminde (${G.train}) iyi görünen ayarların hiçbiri sonraki dönemde (${G.test}) kârlı çıkmadı.` : ""} İhtimaller gerçek hesaptır ama kâr garantisi yoktur; bilgi amaçlıdır.`; }
   const shown = SUP_ALL ? items : items.slice(0, 10);
   const pc = (x, b) => { if (x == null || !b) return ""; const v = (x / b - 1) * 100; return sgn(v) + "%" + F1.format(Math.abs(v)); };
-  tb.innerHTML = (items.length ? "" : `<tr><td colspan="7" class="empty">Bugün kuralları sağlayan hisse yok.</td></tr>`) + shown.map(it => {
+  tb.innerHTML = (items.length ? "" : `<tr><td colspan="7" class="empty">${SUP.buyToday ? "Bugün kriterlere uyan hisse yok." : "Bugün kuralları sağlayan hisse yok."}</td></tr>`) + shown.map(it => {
     const q = Q[it.c] || {}, p = q.p ?? it.p;
     const state = it.fillD ? `<b class="up">Alındı (${dm(it.fillD)})</b> · satış fiyatı bekleniyor` : (p != null && (it.kind === "stop" ? p >= it.buy : p <= it.buy)) ? `<b class="up">Fiyat şu an alış seviyesinde</b> · ${tsd(it.opened)} tarihli öneri` : `<b>Alış bekleniyor</b> · ${tsd(it.opened)} tarihinden beri`;
     return `<tr data-c="${esc(it.c)}" tabindex="0">
@@ -140,7 +140,7 @@ function renderSupports() {
       <td class="r"><span class="sv"><b class="mono">${fp(it.tg)}</b> <span class="up">${pc(it.tg, it.buy)}</span><small>alındıktan sonra bu fiyata gelme ihtimali <b>%${it.g}</b> (5 iş günü)</small></span></td>
       <td class="r"><span class="sv"><b class="mono">${fp(it.st)}</b> <span class="down">${pc(it.st, it.buy)}</span></span></td>
       <td class="r"><span class="sv"><b class="mono ${cls(it.erf)}">${it.erf != null ? sgn(it.erf) + "%" + P1(it.erf) : "—"}</b><small>alış gerçekleşirse, ort.</small></span></td>
-      <td class="why"><span>${state}</span><span class="flat">${esc(it.bl)} · ${esc(it.why)}</span></td>
+      <td class="why"><span>${state}</span>${it.btoday ? `<span class="supbuyok">${esc(it.btoday)}</span>` : ""}<span class="flat">${esc(it.bl)} · ${esc(it.why)}</span></td>
     </tr>`;
   }).join("");
   if (more) { more.hidden = items.length <= 10; more.textContent = SUP_ALL ? "Daha az göster" : `Tümünü göster (${items.length})`; }

@@ -82,6 +82,98 @@ function upsideOf(c, SIG) {
   const ns = Math.max(-2, Math.min(2, (recent.filter(x => x.x > 0).length - recent.filter(x => x.x < 0).length) * 0.5));
   return +(s.sc + ns).toFixed(2);
 }
+// ---- "Bugün alınabilir" süzgeci ----
+// Listede yalnızca yükseliş potansiyeli olan (yukarıdaki kural) VE bugün alınması mantıklı olan planlar gösterilir:
+//  1) plan henüz alınmamış (alış gerçekleşmiş plan "bugün alınabilir" değildir, takipte kalır),
+//  2) fiyat alış seviyesinde ya da alışa en fazla 0,5 ATR uzaklıkta (geçmiş 5 dk verisi, 05.10–28.12.2026: alışa ≤0,5 ATR
+//     uzaklıktaki dolmamış planların %34'ü günün kalanında doldu; 0,5–0,75 ATR'de %9, 1 ATR üstünde %2'nin altında),
+//  3) plan bayat değil: fiyat satış fiyatına ulaşmamış/aşmamış, zarar kesin üstünde, alıştan 0,5 ATR'den fazla yukarı kaçmamış,
+//  4) hisse bugün +%10 tavanda (alınamaz) ya da −%10 tabanda değil,
+//  5) forecast.js ile aynı 2 saatlik tahmin "Aşağı" değil (aynı katsayılar ve eşik: −%0,15).
+const BUY_DIST_ATR = 0.5;
+const ID = path.join(ROOT, "data/i");
+const trD = t => new Date((t + 10800) * 1000).toISOString().slice(0, 10);
+const trM = t => { const d = new Date((t + 10800) * 1000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const trWd = t => new Date((t + 10800) * 1000).getUTCDay();
+const nextWdS = d => { let t = new Date(d + "T12:00:00Z"); do t = new Date(+t + 864e5); while ([0, 6].includes(t.getUTCDay())); return t.toISOString().slice(0, 10); };
+const FW = { open_f2: [0.01969, -0.00706, 0.03081, -0.02215, 0.03217, 0, 0, 0, 0.12417, 0], intra_f2: [-0.01346, -0.0022, 0.0011, -0.00424, 0.00022, -0.01645, -0.08575, 0.03263, -0.00522, 0.01724] };
+const fdot = (w, x) => w.reduce((s, v, i) => s + v * x[i], 0);
+function fcAtr(H, beforeDate) {
+  if (!H || !H.c || H.c.length < 16) return null;
+  const idx = []; for (let i = 0; i < H.t.length; i++) if (trD(H.t[i]) < beforeDate && H.c[i] != null) idx.push(i);
+  if (idx.length < 15) return null;
+  const last = idx.slice(-15); let s = 0;
+  for (let j = 1; j < last.length; j++) { const i = last[j], p = H.c[last[j - 1]]; s += Math.max(H.h[i] ?? H.c[i], p) - Math.min(H.l[i] ?? H.c[i], p); }
+  return s / (last.length - 1) / H.c[last[last.length - 1]];
+}
+// forecast.js render() ile aynı hesap: 2 saatlik tahmini değişim (%) ve yön
+function forecast2h(c, QD) {
+  const Q = QD.q || {}, q = Q[c]; if (!q || !q.p) return null;
+  const H = rd(path.join(HD, c + ".json")), I = rd(path.join(ID, c + ".json")), N = (rd(path.join(ND, c + ".json")) || {}).n;
+  const now = { d: today, m: +hmNow.slice(0, 2) * 60 + +hmNow.slice(3, 5), wd: trWd(nowS) }, qt = q.t ? { d: trD(q.t), m: trM(q.t) } : now;
+  const isWd = ![0, 6].includes(now.wd);
+  let target, mode;
+  if (isWd && now.m < 600) { target = now.d; mode = "pre"; }
+  else if (isWd && now.m < 1080) { target = now.d; mode = "live"; }
+  else { target = nextWdS(now.d); mode = "post"; }
+  const atr = fcAtr(H, target); if (!atr) return null;
+  let ref, pc0, kNow = 0, hasToday = false; const actual = [];
+  if (mode === "live") {
+    ref = q.p; pc0 = q.pc || q.p;
+    const qtoday = qt.d === target;
+    kNow = Math.max(0, Math.min(32, Math.floor((Math.min(now.m, qtoday ? Math.max(qt.m, 600) : now.m) - 600) / 15)));
+    if (I && I.b && I.b.length && trD(I.b[0][0]) === target) {
+      for (const b of I.b) if (b[4] != null) actual.push([Math.max(0, Math.min(32, (trM(b[0]) - 600) / 15)), b[4]]);
+      if (actual.length) kNow = Math.max(kNow, Math.floor(actual[actual.length - 1][0]));
+    }
+    hasToday = actual.length > 0;
+    if (hasToday) actual.push([Math.max(kNow, actual[actual.length - 1][0]), ref]);
+    if (actual.length) kNow = Math.max(kNow, Math.floor(actual[actual.length - 1][0]));
+  } else if (mode === "pre") { ref = qt.d < target ? q.p : (q.pc || q.p); pc0 = ref; }
+  else { ref = q.p; pc0 = ref; }
+  const k2 = Math.min(32, (mode === "live" ? kNow : 0) + 8);
+  const nw = (() => { const r = (N || []).filter(x => nowS - x.d < 7 * 86400 && nowS - x.d > -3600); let s = 0; for (const x of r) if (x.x) s += (x.x > 0 ? 1 : -1) * Math.pow(0.5, (nowS - x.d) / 86400 / 2); return s; })();
+  const sg = (QD.sig && QD.sig[c]) || {};
+  const tech = sg.sc != null ? sg.sc : 0, c5 = (sg.c5 || 0) / 100 / atr, c20 = (sg.c20 || 0) / 100 / atr;
+  let prevRet = 0; if (H && H.c) { const idx = []; for (let i = 0; i < H.t.length; i++) if (trD(H.t[i]) < target && H.c[i] != null) idx.push(i); if (idx.length >= 2) prevRet = H.c[idx[idx.length - 1]] / H.c[idx[idx.length - 2]] - 1; }
+  const xu = QD.idx && QD.idx.XU100, mktDay = xu && xu.cp != null ? xu.cp / 100 : 0;
+  let x;
+  if (mode === "live") {
+    const day = (ref / pc0 - 1) / atr;
+    let p1h = null; for (let i = actual.length - 1; i >= 0; i--) if (actual[i][0] <= kNow - 4) { p1h = actual[i][1]; break; }
+    if (p1h == null && actual.length) p1h = actual[0][1];
+    const mom = p1h && hasToday ? (ref / p1h - 1) / atr : 0;
+    const ps = actual.map(a => a[1]).concat([q.h ?? ref, q.l ?? ref]), hh = Math.max(...ps), ll = Math.min(...ps);
+    const pos = hh > ll ? (ref - ll) / (hh - ll) - 0.5 : 0;
+    x = [1, tech, c5, c20, nw, day, mom, pos, prevRet / atr, mktDay / atr];
+  } else x = [1, tech, c5, c20, nw, 0, 0, 0, (q.cp != null ? q.cp / 100 : prevRet) / atr, 0];
+  const m2 = Math.max(-0.8 * atr, Math.min(0.8 * atr, fdot(FW[mode === "live" ? "intra_f2" : "open_f2"], x) * atr));
+  const p2h = Math.max(pc0 * 0.9, Math.min(pc0 * 1.1, ref * Math.exp(m2)));
+  const chg = (p2h / ref - 1) * 100;
+  return { mode, atr, chg, dir: chg >= 0.15 ? "up" : chg <= -0.15 ? "down" : "flat" };
+}
+function buyToday(pl, QD) {
+  const q = (QD.q || {})[pl.c]; if (!q || q.p == null) return { ok: false, why: "fiyat yok" };
+  const p = q.p, F = forecast2h(pl.c, QD), atr = F ? F.atr : null;
+  const stop = pl.kind === "stop";
+  const dist = stop ? (pl.buy - p) / p : (p - pl.buy) / p; // alışa uzaklık (oran); negatif = alış seviyesi geçilmiş
+  const r = { p, dist, atr, fc: F ? F.dir : null, fcMode: F ? F.mode : null, fcChg: F ? +F.chg.toFixed(2) : null };
+  if (pl.fillD) return { ...r, ok: false, why: "alış zaten gerçekleşmiş" };
+  if (!atr) return { ...r, ok: false, why: "oynaklık hesaplanamadı" };
+  if (p >= pl.tg) return { ...r, ok: false, why: "fiyat satış fiyatına ulaşmış" };
+  if (p <= pl.st) return { ...r, ok: false, why: "fiyat zarar kes seviyesinde/altında" };
+  if (!stop && p > Math.max(pl.ref || 0, pl.buy) + 0.5 * atr * p) return { ...r, ok: false, why: "fiyat alıştan uzaklaşmış" };
+  if (dist / atr > BUY_DIST_ATR) return { ...r, ok: false, why: "alış fiyatı bugün için uzak" };
+  const qd = q.t ? trD(q.t) : today, cp = q.cp ?? 0;
+  if (qd === today && cp >= 9.5) return { ...r, ok: false, why: "tavan, alınamaz" };
+  if (qd === today && cp <= -9.5) return { ...r, ok: false, why: "taban" };
+  if (!F) return { ...r, ok: false, why: "tahmin hesaplanamadı" };
+  if (F.dir === "down") return { ...r, ok: false, why: "tahmin Aşağı" };
+  const dTxt = Math.abs(dist) < 0.0005 ? "fiyat alış seviyesinde" : dist > 0 ? `fiyat alışa %${f1(dist * 100)} uzaklıkta` : `fiyat alışın %${f1(-dist * 100)} altında`;
+  const fTxt = (F.mode === "live" ? "Bugünkü tahmin: " : F.mode === "pre" ? "Bugünkü tahmin: " : "Sonraki seans tahmini: ") + (F.dir === "up" ? "Yukarı" : "Yatay");
+  return { ...r, ok: true, txt: `Bugün alınabilir: ${dTxt} · ${fTxt}` };
+}
+
 function main() {
   fs.mkdirSync(LD, {recursive: true});
   const codes = fs.readdirSync(HD).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
@@ -157,16 +249,25 @@ function main() {
     else { const q = Q[pl.c] || {}; open.push({...pl, fillD, p: q.p != null ? +q.p.toFixed(2) : pl.p}); }
   }
   const have = new Set(open.map(x => x.c)), recent = new Set(closed.filter(x => nowS - x.at < 3 * 86400).map(x => x.c));
-  let nShown = open.filter(x => hasUp(x.c)).length;
-  for (const it of items) { if (nShown >= MAX_ROWS) break; if (have.has(it.c) || recent.has(it.c)) continue; nShown++;
-    open.push({...it, kind: it.bt === 2 ? "stop" : "limit", asof: lastDate, opened: Math.round(nowS)}); have.add(it.c); }
+  // liste "bugün alınabilir" olanlarla dolar: mevcut açık planlardan uygun olanlar sayılır; 20'ye tamamlamak için
+  // güncel veriden yeni yükseliş potansiyelli ve bugün alınabilir adaylar eklenir (uygun olmayan aday eklenmez, liste doldurulmaz)
+  const buyableNow = x => hasUp(x.c) && buyToday(x, QD).ok;
+  let nShown = open.filter(buyableNow).length, nNew = 0;
+  for (const it of items) { if (nShown >= MAX_ROWS) break; if (have.has(it.c) || recent.has(it.c)) continue;
+    const pl = {...it, kind: it.bt === 2 ? "stop" : "limit", asof: lastDate, opened: Math.round(nowS)};
+    if (!buyableNow(pl)) continue;
+    nShown++; nNew++; open.push(pl); have.add(it.c); }
   open.sort((a, b) => (b.erf ?? -99) - (a.erf ?? -99) || b.g - a.g || b.fl - a.fl);
   // açık planlar takipte kalır (satış/zarar kes/süre ile kapanır) ama yükseliş potansiyeli olmayanlar gösterilmez
-  const shownOpen = open.filter(x => hasUp(x.c)).map(x => ({...x, up: upOf(x.c)})).slice(0, MAX_ROWS);
+  // açık planlar takipte kalır; gösterilenler: yükseliş potansiyeli + bugün alınabilir
+  const upOpen = open.filter(x => hasUp(x.c)), btReasons = {};
+  const buyOpen = [];
+  for (const x of upOpen) { const b = buyToday(x, QD); if (b.ok) buyOpen.push({...x, up: upOf(x.c), p: +b.p.toFixed(2), bd: +(b.dist * 100).toFixed(2), bda: +(b.dist / b.atr).toFixed(2), fc: b.fc, fcMode: b.fcMode, btoday: b.txt}); else btReasons[b.why] = (btReasons[b.why] || 0) + 1; }
+  const shownOpen = buyOpen.slice(0, MAX_ROWS);
   const ST1 = {open, closed: closed.slice(0, 30), u: Math.round(nowS)}; fs.writeFileSync(STATE, JSON.stringify(ST1));
   const done = ST1.closed.filter(x => x.ret != null), doneStat = done.length ? {n: done.length, hit: done.filter(x => x.res === "satış fiyatına ulaştı").length, m: +(done.reduce((s, x) => s + x.ret, 0) / done.length).toFixed(2)} : null;
-  fs.writeFileSync(OUT, JSON.stringify({v: 4, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: shownOpen.length, items: shownOpen, upMin: UP_MIN, nNoUp,
+  fs.writeFileSync(OUT, JSON.stringify({v: 4, date: today, u: Math.round(nowS), asof: lastDate, n: items.length, nSetup, nCand: cands.length, vetoed, moved, shown: shownOpen.length, items: shownOpen, upMin: UP_MIN, nNoUp, buyToday: true, nUpOpen: upOpen.length, buyDistAtr: BUY_DIST_ATR, btReasons,
     closed: ST1.closed.slice(0, 8), doneStat, grid: GRID, cost: COST, bt: {...bt, eta: M.eta, trainedAt: M.at}}));
-  console.log(`güçlü destek v4: son mum ${lastDate} · ${nSetup} düşüşte kurulum · aday ${items.length} · açık plan ${open.length} (gösterilen ${shownOpen.length}, yükseliş potansiyeli yok diye elenen aday ${nNoUp}) · bu çalışmada kapanan ${nClosed}`);
+  console.log(`güçlü destek v4: son mum ${lastDate} · ${nSetup} düşüşte kurulum · aday ${items.length} · açık plan ${open.length} (gösterilen ${shownOpen.length}, yükseliş potansiyeli olan açık plan ${upOpen.length}, bugün alınabilir değil: ${JSON.stringify(btReasons)}, yeni eklenen ${nNew}, yükseliş potansiyeli yok diye elenen aday ${nNoUp}) · bu çalışmada kapanan ${nClosed}`);
 }
 try { main(); } catch (e) { console.error("rebound hata (eski dosya korunur):", e && e.stack || e); }
